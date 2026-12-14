@@ -4,6 +4,7 @@
 // as actions; the output documents what the game *received*, not how far
 // the player moved. Key: F9; Windows shows a non-activating on-screen notice.
 #include "tooie_breegull_trace.hpp"
+#include "program_identity.h"
 
 #ifdef _WIN32
 #include "SDL.h"
@@ -267,7 +268,7 @@ void trace_hotkey(SDL_Window* window) {
     if (live) SDL_SetWindowTitle(window, "Banjo-Tooie: Recompiled [REC F9 to stop]");
     else if (notify_saved) SDL_SetWindowTitle(window, "Banjo-Tooie: Recompiled [Input trace saved]");
     else if (notify_error) SDL_SetWindowTitle(window, "Banjo-Tooie: Recompiled [Input trace FAILED]");
-    else SDL_SetWindowTitle(window, "Banjo-Tooie: Recompiled");
+    else SDL_SetWindowTitle(window, TOOIE_PROGRAM_NAME);
 #ifdef _WIN32
     update_recording_notice(window, live ? 1 : notify_saved ? 2 : notify_error ? 3 : 0);
 #endif

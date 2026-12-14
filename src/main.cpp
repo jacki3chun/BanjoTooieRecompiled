@@ -58,6 +58,7 @@
 #include "librecomp/rsp.hpp"
 
 #include "funcs.h"
+#include "program_identity.h"
 #include "register_overlays.hpp"
 #include "rom_decompression.hpp"
 #include "tooie_visibility.hpp"
@@ -139,7 +140,7 @@ ultramodern::renderer::WindowHandle create_window(
         }
     }
 
-    window = SDL_CreateWindow("Banjo-Tooie: Recompiled",
+    window = SDL_CreateWindow(TOOIE_PROGRAM_NAME,
                               window_x, window_y,
                               1600, 900, flags);
     if (window == nullptr) {
@@ -329,7 +330,7 @@ void update_debug_coords() {
     }
     else {
         if (!last_title.empty()) {
-            SDL_SetWindowTitle(window, "Banjo-Tooie: Recompiled");
+            SDL_SetWindowTitle(window, TOOIE_PROGRAM_NAME);
             last_title.clear();
         }
         last_hud.clear();
@@ -1297,8 +1298,8 @@ int main(int argc, char** argv) {
     }
     std::fprintf(stderr, "[tooie] step nfd\n"); std::fflush(stderr);
 
-    recompui::programconfig::set_program_name("Banjo-Tooie: Recompiled");
-    recompui::programconfig::set_program_id(u8"BanjoTooieRecompiled");
+    recompui::programconfig::set_program_name(TOOIE_PROGRAM_NAME);
+    recompui::programconfig::set_program_id(u8"" TOOIE_PROGRAM_ID);
 
     // recompui requires a primary font and the project stylesheet under
     // `assets/` (relative to the working directory on Windows).
