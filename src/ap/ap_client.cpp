@@ -95,6 +95,80 @@ constexpr TokenLocation kTokenLocations[] = {
     {1230684, 1230991, 2},
 };
 
+// Checks from the game thread.
+std::mutex g_queue_mutex;
+std::set<int64_t> g_queue;
+
+// With puzzles skipped (yaml skip_puzzles), a world opens with an item at its
+// "World N Unlocked" location, checked once the Jiggies received reach the
+// world's cost: slot data custom_bt_data.world_order (world -> location) and
+// .world_requirements (world -> Jiggies), as the original client's
+// check_world_entrances_open.
+struct WorldUnlock {
+    const char* world;
+    int64_t location;
+    int64_t cost;
+};
+std::vector<WorldUnlock> g_world_unlocks;
+uint32_t g_jiggies_received = 0;
+constexpr int64_t kJiggy = 1230515;
+
+void read_world_unlocks() {
+    static constexpr std::pair<const char*, int64_t> kWorlds[] = {
+        {"Mayahem Temple", 1}, {"Glitter Gulch Mine", 4}, {"Witchyworld", 8},
+        {"Jolly Roger's Lagoon", 14}, {"Jolly Roger's Lagoon - Town Center", 14}, {"Terrydactyland", 20},
+        {"Grunty Industries", 28}, {"Outside Grunty Industries", 28}, {"Hailfire Peaks", 36},
+        {"Cloud Cuckooland", 45}, {"Cauldron Keep", 55},
+    };
+    g_world_unlocks.clear();
+    try {
+        const uintptr_t data = AP_GetSlotDataRaw(g_ap, "custom_bt_data");
+        if (!AP_AccessSlotDataRawDictHasMember(g_ap, data, "world_order")) {
+            return;
+        }
+        const uintptr_t order = AP_AccessSlotDataRawDict(g_ap, data, "world_order");
+        const bool have_costs = AP_AccessSlotDataRawDictHasMember(g_ap, data, "world_requirements");
+        const uintptr_t costs = have_costs ? AP_AccessSlotDataRawDict(g_ap, data, "world_requirements") : 0;
+        for (const auto& [world, default_cost] : kWorlds) {
+            if (!AP_AccessSlotDataRawDictHasMember(g_ap, order, world)) {
+                continue;
+            }
+            WorldUnlock w{world, AP_AccessSlotDataRawInt(g_ap, AP_AccessSlotDataRawDict(g_ap, order, world)),
+                          default_cost};
+            if (have_costs && AP_AccessSlotDataRawDictHasMember(g_ap, costs, world)) {
+                w.cost = AP_AccessSlotDataRawInt(g_ap, AP_AccessSlotDataRawDict(g_ap, costs, world));
+            }
+            g_world_unlocks.push_back(w);
+        }
+    } catch (...) {
+        g_world_unlocks.clear();
+    }
+}
+
+void check_world_unlocks() {
+    std::vector<int64_t> ids;
+    for (const WorldUnlock& w : g_world_unlocks) {
+        if (g_jiggies_received >= w.cost && !AP_GetLocationIsChecked(g_ap, w.location)) {
+            ids.push_back(w.location);
+        }
+    }
+    if (ids.empty()) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_queue_mutex);
+    for (int64_t id : ids) {
+        if (g_queue.insert(id).second) {
+            for (const WorldUnlock& w : g_world_unlocks) {
+                if (w.location == id) {
+                    tooie::ap::log_line("check: %s unlocked (location %lld, %u of %lld Jiggies)", w.world,
+                                        static_cast<long long>(id), g_jiggies_received,
+                                        static_cast<long long>(w.cost));
+                }
+            }
+        }
+    }
+}
+
 bool goal_has_tokens(int kind) {
     switch (g_goal.goal) {
     case kGoalMinigameHunt: return kind == 0;
@@ -105,10 +179,6 @@ bool goal_has_tokens(int kind) {
     default: return false;
     }
 }
-
-// Checks from the game thread.
-std::mutex g_queue_mutex;
-std::set<int64_t> g_queue;
 
 // The connection screen.
 recompui::ContextId g_menu = recompui::ContextId::null();
@@ -262,6 +332,8 @@ void stop_session() {
     g_was_authenticated = false;
     g_goal_sent = false;
     g_mumbo_tokens = 0;
+    g_jiggies_received = 0;
+    g_world_unlocks.clear();
     g_items_seen = 0;
     g_items_published = false;
     tooie::ap::clear_received_items();
@@ -402,9 +474,11 @@ void update_received_items() {
     std::vector<int64_t> items;
     items.reserve(count);
     g_mumbo_tokens = 0;
+    g_jiggies_received = 0;
     for (size_t i = 0; i < count; ++i) {
         items.push_back(AP_GetAllReceivedItem(g_ap, i));
         if (items.back() == kMumboToken) ++g_mumbo_tokens;
+        if (items.back() == kJiggy) ++g_jiggies_received;
     }
     tooie::ap::set_received_items(items, g_options);
     g_items_published = true;
@@ -478,6 +552,14 @@ void update_session() {
             g_goal.jinjo_family_rescue_length = slot_option("jinjo_family_rescue_length", -1);
             g_goal.token_hunt_length = slot_option("token_hunt_length", -1);
             tooie::ap::log_line("goal: %s", goal_text().c_str());
+            read_world_unlocks();
+            {
+                std::string costs;
+                for (const WorldUnlock& w : g_world_unlocks) {
+                    costs += (costs.empty() ? "" : ", ") + std::string(w.world) + " " + std::to_string(w.cost);
+                }
+                tooie::ap::log_line("world costs (Jiggies): %s", costs.empty() ? "none (puzzles not skipped)" : costs.c_str());
+            }
             tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld, "
                                 "honeyb_rewards %d",
                                 g_options.randomize_jinjos, g_options.randomize_bt_moves,
@@ -513,6 +595,7 @@ void update_session() {
         send_queued_checks();
         update_received_items();
         check_goal();
+        if (g_items_published) check_world_unlocks();
         const auto& splits = tooie::ap::split_locations();
         for (size_t i = 0; i < splits.size(); ++i) {
             if (AP_GetLocationIsChecked(g_ap, splits[i])) tooie::ap::set_split_checked(i, true);
