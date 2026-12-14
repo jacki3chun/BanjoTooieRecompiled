@@ -117,6 +117,8 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/src/rom_decompression.cpp
     ${CMAKE_SOURCE_DIR}/src/test_harness.cpp
     ${CMAKE_SOURCE_DIR}/src/ap/ap_checks.cpp
+    ${CMAKE_SOURCE_DIR}/src/ap/ap_client.cpp
+    ${CMAKE_SOURCE_DIR}/src/ap/ap_log.cpp
     ${CMAKE_SOURCE_DIR}/rsp/n_aspMain.cpp
     # Banjo-Tooie is a CIC-NUS-6105 cartridge: the PIF challenge/response
     # protection is checked at runtime, so the SI DMA path needs the same
@@ -299,6 +301,22 @@ set(RECOMP_FRONTEND_N64MODERNRUNTIME_PATH ${N64MODERNRUNTIME_DIR})
 set(RECOMP_FRONTEND_RT64_PATH ${RT64_DIR})
 add_subdirectory(${RECOMPFRONTEND_DIR} ${CMAKE_BINARY_DIR}/RecompFrontend)
 
+# --- APCpp (Archipelago client library), linked statically -----------------
+# Added after the other dependencies: its CMakeLists forces a few cache
+# variables (BUILD_SHARED_LIBS, ENABLE_TESTING) that must not reach them.
+# EXCLUDE_FROM_ALL builds only what the port links (APCpp-static).
+# mbedTLS (APCpp's TLS) makes warnings errors by default, and with clang-cl its
+# -Wall means every warning clang has, so it would not build.
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_SOURCE_DIR}/lib/APCpp ${CMAKE_BINARY_DIR}/APCpp EXCLUDE_FROM_ALL)
+if (WIN32 AND TARGET mbedcrypto AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+    # mbedTLS 3.4's AES-NI code takes clang-cl for MSVC: it calls __cpuid
+    # without including <intrin.h> and uses the AES intrinsics without
+    # enabling the instructions, which clang needs.
+    target_compile_options(mbedcrypto PRIVATE -maes -mpclmul -msse2 /FIintrin.h)
+endif()
+target_include_directories(BanjoTooieRecompiled PRIVATE ${CMAKE_SOURCE_DIR}/lib/APCpp)
+
 target_link_libraries(BanjoTooieRecompiled PRIVATE
     RecompiledFuncs
     recompui
@@ -307,7 +325,11 @@ target_link_libraries(BanjoTooieRecompiled PRIVATE
     ultramodern
     rt64
     nfd
+    APCpp-static
 )
+if (WIN32)
+    target_link_libraries(BanjoTooieRecompiled PRIVATE ws2_32)
+endif()
 
 target_sources(BanjoTooieRecompiled PRIVATE ${SOURCES})
 

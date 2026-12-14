@@ -1,0 +1,331 @@
+// Archipelago client: the connection screen shown when the game starts, the
+// server session (APCpp), and sending the checks ap_checks.cpp queues.
+//
+// Everything here runs on the UI thread, from ui_update (update_gfx in
+// main.cpp), except queue_checks, which the game thread calls. APCpp runs the
+// websocket on its own thread and keeps checks queued until it is connected.
+//
+// Received items are only logged for now: applying them comes later.
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "Archipelago.h"
+#include "ap.h"
+#include "recompui/recompui.h"
+#include "elements/ui_label.h"
+#include "elements/ui_text_input.h"
+#include "ultramodern/ultramodern.hpp"
+#include "util/file.h"
+
+namespace {
+
+// The game name the apworld registers. The fork keeps the original's name for
+// now, so seeds from the original apworld can be used to test; it changes
+// together with the apworld when that gets its own name.
+constexpr const char* kGameName = "Banjo-Tooie";
+constexpr const char* kDefaultServer = "archipelago.gg:38281";
+
+enum class Phase {
+    Menu,        // waiting for the player to connect or play offline
+    Connecting,
+    Connected,
+    Offline,
+};
+
+Phase g_phase = Phase::Menu;
+AP_State* g_ap = nullptr;
+bool g_was_authenticated = false;
+size_t g_items_seen = 0;
+
+// Checks from the game thread.
+std::mutex g_queue_mutex;
+std::set<int64_t> g_queue;
+
+// The connection screen.
+recompui::ContextId g_menu = recompui::ContextId::null();
+recompui::TextInput* g_server_input = nullptr;
+recompui::TextInput* g_slot_input = nullptr;
+recompui::TextInput* g_password_input = nullptr;
+recompui::Label* g_status_label = nullptr;
+bool g_menu_shown = false;
+
+// Button presses only record a request; ui_update acts on it.
+enum class Request { None, Connect, Offline };
+std::atomic<Request> g_request{Request::None};
+
+struct ConnectInfo {
+    std::string server = kDefaultServer;
+    std::string slot = "Player1";
+    std::string password;
+};
+
+std::filesystem::path connect_file() {
+    return recompui::file::get_app_folder_path() / "apconnect.txt";
+}
+
+// The last server, slot and password used, one per line.
+ConnectInfo load_connect_info() {
+    ConnectInfo info;
+    std::ifstream in(connect_file());
+    if (in.good()) {
+        std::string line;
+        if (std::getline(in, line)) info.server = line;
+        if (std::getline(in, line)) info.slot = line;
+        if (std::getline(in, line)) info.password = line;
+    }
+    for (std::string* s : {&info.server, &info.slot, &info.password}) {
+        while (!s->empty() && (s->back() == '\r' || s->back() == '\n')) s->pop_back();
+    }
+    return info;
+}
+
+void save_connect_info(const ConnectInfo& info) {
+    std::ofstream out(connect_file(), std::ios::trunc);
+    out << info.server << "\n" << info.slot << "\n" << info.password << "\n";
+}
+
+// Runs fn with the menu's context open, restoring whatever was open before.
+template <typename Fn>
+void with_menu_open(Fn&& fn) {
+    auto previous = recompui::try_close_current_context();
+    g_menu.open();
+    fn();
+    g_menu.close();
+    if (previous != recompui::ContextId::null()) {
+        previous.open();
+    }
+}
+
+void create_menu() {
+    const ConnectInfo info = load_connect_info();
+
+    auto previous = recompui::try_close_current_context();
+    g_menu = recompui::create_context();
+    g_menu.set_captures_input(true);
+    g_menu.set_captures_mouse(true);
+    g_menu.open();
+
+    auto* root = g_menu.get_root_element();
+    root->set_position(recompui::Position::Absolute);
+    root->set_top(0.0f);
+    root->set_right(0.0f);
+    root->set_bottom(0.0f);
+    root->set_left(0.0f);
+    root->set_background_color(recompui::Color{0, 0, 0, 140});
+    root->set_display(recompui::Display::Flex);
+    root->set_flex_direction(recompui::FlexDirection::Column);
+    root->set_justify_content(recompui::JustifyContent::Center);
+    root->set_align_items(recompui::AlignItems::Center);
+
+    auto* box = g_menu.create_element<recompui::Element>(root);
+    box->set_display(recompui::Display::Flex);
+    box->set_flex_direction(recompui::FlexDirection::Column);
+    box->set_padding(24.0f);
+    box->set_border_width(4.0f);
+    box->set_border_radius(16.0f);
+    box->set_border_color(recompui::Color{255, 255, 255, 180});
+    box->set_background_color(recompui::Color{8, 7, 13, 230});
+
+    auto* title = g_menu.create_element<recompui::Label>(box, "Archipelago", recompui::LabelStyle::Large);
+    title->set_margin_bottom(20.0f);
+
+    auto add_input = [&](const char* label_text, const std::string& value, bool visible) {
+        auto* label = g_menu.create_element<recompui::Label>(box, label_text, recompui::LabelStyle::Normal);
+        label->set_font_size(28.0f);
+        auto* input = g_menu.create_element<recompui::TextInput>(box, visible);
+        input->set_font_size(28.0f);
+        input->set_text(value);
+        input->set_margin_top(8.0f);
+        input->set_margin_bottom(20.0f);
+        input->set_min_width(520.0f);
+        return input;
+    };
+    g_server_input = add_input("Server Address:Port", info.server, true);
+    g_slot_input = add_input("Slot Name", info.slot, true);
+    g_password_input = add_input("Password", info.password, false);
+
+    g_status_label = g_menu.create_element<recompui::Label>(box, "Not connected", recompui::LabelStyle::Small);
+    g_status_label->set_margin_bottom(16.0f);
+
+    auto* buttons = g_menu.create_element<recompui::Element>(box);
+    buttons->set_display(recompui::Display::Flex);
+    buttons->set_flex_direction(recompui::FlexDirection::Row);
+    buttons->set_justify_content(recompui::JustifyContent::SpaceBetween);
+    buttons->set_gap(16.0f);
+
+    auto* connect = g_menu.create_element<recompui::Button>(buttons, "Connect", recompui::ButtonStyle::Primary);
+    connect->add_pressed_callback([] { g_request.store(Request::Connect); });
+    auto* offline = g_menu.create_element<recompui::Button>(buttons, "Play Offline", recompui::ButtonStyle::Secondary);
+    offline->add_pressed_callback([] { g_request.store(Request::Offline); });
+
+    g_menu.close();
+    if (previous != recompui::ContextId::null()) {
+        previous.open();
+    }
+}
+
+void set_menu_shown(bool shown) {
+    if (g_menu == recompui::ContextId::null() || shown == g_menu_shown) {
+        return;
+    }
+    if (shown) {
+        recompui::show_context(g_menu, "");
+    } else {
+        recompui::hide_context(g_menu);
+    }
+    g_menu_shown = shown;
+}
+
+void set_status(const std::string& text) {
+    if (g_status_label == nullptr) {
+        return;
+    }
+    with_menu_open([&] { g_status_label->set_text(text); });
+}
+
+void stop_session() {
+    if (g_ap != nullptr) {
+        AP_Stop(g_ap);
+        AP_Free(g_ap);
+        g_ap = nullptr;
+    }
+    g_was_authenticated = false;
+    g_items_seen = 0;
+}
+
+void start_session() {
+    ConnectInfo info;
+    with_menu_open([&] {
+        info.server = g_server_input->get_text();
+        info.slot = g_slot_input->get_text();
+        info.password = g_password_input->get_text();
+    });
+    save_connect_info(info);
+    stop_session();
+
+    tooie::ap::log_line("connecting to %s as %s", info.server.c_str(), info.slot.c_str());
+    g_ap = AP_New();
+    AP_Init(g_ap, info.server.c_str(), kGameName, info.slot.c_str(), info.password.c_str());
+    AP_Start(g_ap);
+    g_phase = Phase::Connecting;
+    set_status("Connecting to " + info.server + "...");
+}
+
+void send_queued_checks() {
+    std::set<int64_t> checks;
+    {
+        std::lock_guard<std::mutex> lock(g_queue_mutex);
+        checks.swap(g_queue);
+    }
+    if (checks.empty() || g_ap == nullptr) {
+        return;
+    }
+    AP_SendItems(g_ap, checks);
+    tooie::ap::log_line("sent %zu check(s) to the server", checks.size());
+}
+
+void log_received_items() {
+    const size_t count = AP_GetReceivedItemsSize(g_ap);
+    for (; g_items_seen < count; ++g_items_seen) {
+        const int64_t item = AP_GetReceivedItem(g_ap, g_items_seen);
+        const int64_t sender = AP_GetSendingPlayer(g_ap, g_items_seen);
+        // (AP_GetItemName is declared by APCpp but not defined.)
+        const char* name = AP_GetItemNameFromID(g_ap, item);
+        const char* from = AP_GetPlayerFromSlot(g_ap, sender);
+        tooie::ap::log_line("received: %s (item %lld) from %s", name != nullptr ? name : "?",
+                            static_cast<long long>(item), from != nullptr ? from : "?");
+    }
+}
+
+void update_session() {
+    const AP_ConnectionStatus status = AP_GetConnectionStatus(g_ap);
+    switch (status) {
+    case AP_ConnectionStatus::Authenticated:
+        if (!g_was_authenticated) {
+            g_was_authenticated = true;
+            g_phase = Phase::Connected;
+            tooie::ap::log_line("connected as %s", AP_GetPlayerName(g_ap));
+            set_status("Connected");
+            set_menu_shown(false);
+            // Everything already set in the save goes up too.
+            tooie::ap::request_resend_all();
+        }
+        break;
+    case AP_ConnectionStatus::ConnectionRefused:
+    case AP_ConnectionStatus::NotFound:
+        if (g_phase == Phase::Connecting) {
+            tooie::ap::log_line("connection failed (%s)",
+                                status == AP_ConnectionStatus::NotFound ? "server not found" : "refused");
+            set_status(status == AP_ConnectionStatus::NotFound
+                           ? "Server not found. Check the address and port."
+                           : "Connection refused. Check the slot name and password.");
+            stop_session();
+            g_phase = Phase::Menu;
+        }
+        break;
+    default:
+        if (g_was_authenticated) {
+            // APCpp reconnects by itself and keeps checks queued meanwhile.
+            g_was_authenticated = false;
+            tooie::ap::log_line("connection lost, reconnecting");
+        }
+        break;
+    }
+    if (g_ap != nullptr && g_was_authenticated) {
+        send_queued_checks();
+        log_received_items();
+    }
+}
+
+} // namespace
+
+namespace tooie::ap {
+
+void queue_checks(const std::vector<int64_t>& location_ids) {
+    if (location_ids.empty()) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_queue_mutex);
+    g_queue.insert(location_ids.begin(), location_ids.end());
+}
+
+void ui_update() {
+    // Contexts shown over the launcher hide it, so wait for the game.
+    if (!ultramodern::is_game_started()) {
+        return;
+    }
+    if (g_menu == recompui::ContextId::null()) {
+        create_menu();
+    }
+
+    switch (g_request.exchange(Request::None)) {
+    case Request::Connect:
+        start_session();
+        break;
+    case Request::Offline:
+        stop_session();
+        g_phase = Phase::Offline;
+        log_line("playing offline");
+        break;
+    case Request::None:
+        break;
+    }
+
+    set_menu_shown(g_phase == Phase::Menu || g_phase == Phase::Connecting);
+    if (g_ap != nullptr) {
+        update_session();
+    } else if (g_phase == Phase::Offline) {
+        // Offline, checks are only logged.
+        std::lock_guard<std::mutex> lock(g_queue_mutex);
+        g_queue.clear();
+    }
+}
+
+} // namespace tooie::ap

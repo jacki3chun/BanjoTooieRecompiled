@@ -10,3 +10,7 @@
 [submodule "lib/RecompFrontend"]
 	path = lib/RecompFrontend
 	url = https://github.com/N64Recomp/RecompFrontend
+[submodule "lib/APCpp"]
+	path = lib/APCpp
+	url = https://github.com/jacki3chun/APCpp.git
+	branch = scout-slot-locations

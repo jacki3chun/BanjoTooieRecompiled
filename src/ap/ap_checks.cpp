@@ -1,29 +1,24 @@
 // Archipelago checks: watches the game's progress flags once per frame and
-// reports the apworld locations whose flag was just set.
+// queues the apworld locations whose flag was just set, for the client
+// (ap_client.cpp) to send. Each one is also logged.
 //
 // The flags are the 0xB0-byte block the word at 0x8012C770 points to (one bit
 // per flag; see log_flags in cutscene_skip.cpp). The locations come from the
 // apworld through tools/gen_ap_locations.py (ap_locations.inc).
 //
-// For now this only logs, to <data folder>/ap_checks.log and stderr, so the
-// table can be checked in game before it sends anything. BT_APFLAGS=all also
-// logs every other flag in the block that changes, to help find the flags of
-// checks the table doesn't cover yet.
+// BT_APFLAGS=all also logs every other flag in the block that changes, to help
+// find the flags of checks the table doesn't cover yet.
 
 #include <array>
-#include <cstdarg>
+#include <atomic>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
-#include <filesystem>
-#include <string>
 #include <vector>
 
+#include "ap.h"
 #include "recomp.h"
 #include "tooie_recomp.h"
-#include "util/file.h"
 
 namespace {
 
@@ -73,57 +68,30 @@ bool log_all_flags() {
     return all;
 }
 
-FILE* log_file() {
-    static FILE* file = [] {
-        std::error_code ec;
-        const std::filesystem::path dir = recompui::file::get_app_folder_path();
-        std::filesystem::create_directories(dir, ec);
-#ifdef _WIN32
-        return _wfopen((dir / "ap_checks.log").c_str(), L"a");
-#else
-        return std::fopen((dir / "ap_checks.log").c_str(), "a");
-#endif
-    }();
-    return file;
-}
-
-void log_line(const char* fmt, ...) {
-    char text[512];
-    va_list args;
-    va_start(args, fmt);
-    std::vsnprintf(text, sizeof(text), fmt, args);
-    va_end(args);
-
-    const std::time_t now = std::time(nullptr);
-    char stamp[32];
-    std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-    std::fprintf(stderr, "[ap] %s\n", text);
-    if (FILE* f = log_file()) {
-        std::fprintf(f, "%s %s\n", stamp, text);
-        std::fflush(f);
-    }
-}
-
 struct State {
     bool have_baseline = false;
     uint32_t block = 0;
     std::array<uint8_t, kFlagBlockSize> flags{};
 };
 State g_state;
+std::atomic<bool> g_resend_all{false};
 
-size_t count_set_locations(const std::array<uint8_t, kFlagBlockSize>& flags) {
-    size_t n = 0;
+std::vector<int64_t> set_locations(const std::array<uint8_t, kFlagBlockSize>& flags) {
+    std::vector<int64_t> ids;
     for (const Location& loc : kLocations) {
-        if (flags[loc.byte] & (1U << loc.bit)) ++n;
+        if (flags[loc.byte] & (1U << loc.bit)) ids.push_back(loc.id);
     }
-    return n;
+    return ids;
 }
 
 } // namespace
 
 namespace tooie::ap {
 
-// Once per game frame, on the game thread (tooie_rt64_begin_frame).
+void request_resend_all() {
+    g_resend_all.store(true, std::memory_order_release);
+}
+
 void on_frame(uint8_t* rdram, recomp_context* ctx) {
     (void)ctx;
     const uint32_t block = rd32(rdram, kFlagBlockPointer);
@@ -138,9 +106,14 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
 
     if (!g_state.have_baseline) {
         g_state = {true, block, flags};
+        const auto ids = set_locations(flags);
         log_line("flag block at 0x%08X: %zu of %zu locations already set",
-                 block, count_set_locations(flags), std::size(kLocations));
+                 block, ids.size(), std::size(kLocations));
+        queue_checks(ids);
         return;
+    }
+    if (g_resend_all.exchange(false, std::memory_order_acq_rel)) {
+        queue_checks(set_locations(flags));
     }
     // The game reallocates the block on scene loads and copies the flags
     // across, so a move alone isn't a change: keep comparing with the last
@@ -176,15 +149,21 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
     g_state.flags = flags;
 
     if (found.size() > kLoadThreshold || cleared > kLoadThreshold) {
-        log_line("save loaded or reset: %zu of %zu locations now set",
-                 count_set_locations(flags), std::size(kLocations));
+        // A save was loaded: everything it has set goes to the server (the
+        // server ignores locations it already has).
+        const auto ids = set_locations(flags);
+        log_line("save loaded or reset: %zu of %zu locations now set", ids.size(), std::size(kLocations));
+        queue_checks(ids);
         return;
     }
+    std::vector<int64_t> ids;
     for (uint16_t i : found) {
         const Location& loc = kLocations[i];
         log_line("check: %s [%s] (location %u, flag byte 0x%02X bit %u)",
                  loc.name, loc.category, loc.id, loc.byte, loc.bit);
+        ids.push_back(loc.id);
     }
+    queue_checks(ids);
 }
 
 } // namespace tooie::ap

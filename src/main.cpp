@@ -59,6 +59,7 @@
 
 #include "funcs.h"
 #include "program_identity.h"
+#include "ap/ap.h"
 #include "register_overlays.hpp"
 #include "rom_decompression.hpp"
 #include "tooie_visibility.hpp"
@@ -457,6 +458,9 @@ void update_gfx(void*) {
 
     // Show Debug Coordinates option (window title + on-screen RecompUI HUD overlay)
     update_debug_coords();
+
+    // Archipelago: the connection screen and the server session.
+    tooie::ap::ui_update();
 
     if (count < 5) {
         std::fprintf(stderr, "[tooie] update_gfx call %d done\n", count);
