@@ -5,7 +5,7 @@
 // main.cpp), except queue_checks, which the game thread calls. APCpp runs the
 // websocket on its own thread and keeps checks queued until it is connected.
 //
-// Received items are only logged for now: applying them comes later.
+// Received items go to ap_items.cpp, which applies them to the game.
 
 #include <atomic>
 #include <cstdint>
@@ -43,6 +43,8 @@ Phase g_phase = Phase::Menu;
 AP_State* g_ap = nullptr;
 bool g_was_authenticated = false;
 size_t g_items_seen = 0;
+bool g_items_published = false;
+bool g_jinjos_randomized = true;
 
 // Checks from the game thread.
 std::mutex g_queue_mutex;
@@ -199,6 +201,18 @@ void stop_session() {
     }
     g_was_authenticated = false;
     g_items_seen = 0;
+    g_items_published = false;
+    tooie::ap::clear_received_items();
+}
+
+// A slot data option (the apworld puts them at the top level), or fallback if
+// it's missing.
+int64_t slot_option(const char* key, int64_t fallback) {
+    try {
+        return AP_GetSlotDataInt(g_ap, key);
+    } catch (...) {
+        return fallback;
+    }
 }
 
 void start_session() {
@@ -232,17 +246,31 @@ void send_queued_checks() {
     tooie::ap::log_line("sent %zu check(s) to the server", checks.size());
 }
 
-void log_received_items() {
+// Logs the items received since last time and hands the whole list to
+// ap_items.cpp (the totals are counted from all of them, so a reconnect that
+// resends the list changes nothing).
+void update_received_items() {
     const size_t count = AP_GetReceivedItemsSize(g_ap);
+    if (count == g_items_seen && g_items_published) {
+        return;
+    }
     for (; g_items_seen < count; ++g_items_seen) {
         const int64_t item = AP_GetReceivedItem(g_ap, g_items_seen);
         const int64_t sender = AP_GetSendingPlayer(g_ap, g_items_seen);
         // (AP_GetItemName is declared by APCpp but not defined.)
         const char* name = AP_GetItemNameFromID(g_ap, item);
         const char* from = AP_GetPlayerFromSlot(g_ap, sender);
-        tooie::ap::log_line("received: %s (item %lld) from %s", name != nullptr ? name : "?",
-                            static_cast<long long>(item), from != nullptr ? from : "?");
+        tooie::ap::log_line("received: %s (item %lld) from %s%s", name != nullptr ? name : "?",
+                            static_cast<long long>(item), from != nullptr ? from : "?",
+                            tooie::ap::is_applied_item(item) ? "" : " (not applied yet)");
     }
+    std::vector<int64_t> items;
+    items.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        items.push_back(AP_GetReceivedItem(g_ap, i));
+    }
+    tooie::ap::set_received_items(items, g_jinjos_randomized);
+    g_items_published = true;
 }
 
 void update_session() {
@@ -253,6 +281,7 @@ void update_session() {
             g_was_authenticated = true;
             g_phase = Phase::Connected;
             tooie::ap::log_line("connected as %s", AP_GetPlayerName(g_ap));
+            g_jinjos_randomized = slot_option("randomize_jinjos", 1) != 0;
             set_status("Connected");
             set_menu_shown(false);
             // Everything already set in the save goes up too.
@@ -281,7 +310,7 @@ void update_session() {
     }
     if (g_ap != nullptr && g_was_authenticated) {
         send_queued_checks();
-        log_received_items();
+        update_received_items();
     }
 }
 

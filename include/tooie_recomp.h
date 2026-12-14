@@ -92,6 +92,11 @@ void tooie_frame_end(uint8_t* rdram, recomp_context* ctx);
 void tooie_cutscene_ticker(uint8_t* rdram, recomp_context* ctx);
 // func_800DA3B8 (set a game flag), on entry: a0 = flag, a1 = value.
 void tooie_flag_write(uint8_t* rdram, recomp_context* ctx);
+// Archipelago (src/ap/ap_items.cpp): on entry to func_800D035C (count one kind
+// of collectible) and func_800D1338 (Jinjos of one family). Nonzero when they
+// answered (v0 set) and the function should return at once.
+int tooie_ap_item_count(uint8_t* rdram, recomp_context* ctx);
+int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);
 void tooie_rt64_push_player_root(uint8_t* rdram, recomp_context* ctx);

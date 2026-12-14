@@ -3,6 +3,7 @@
 // Archipelago support, shared between its parts:
 //   ap_checks.cpp  watches the game's progress flags (game thread)
 //   ap_client.cpp  the server connection and its screen (UI thread)
+//   ap_items.cpp   applies the items the server sent (game thread)
 //   ap_log.cpp     the log, <data folder>/ap_checks.log and stderr
 
 #include <cstdint>
@@ -27,5 +28,15 @@ void request_resend_all();
 
 // Printf-style line to the log, timestamped. Thread-safe.
 void log_line(const char* fmt, ...);
+
+// Items (ap_items.cpp). The client passes every item received so far, in
+// order; from then on the game's collectible totals and the flag-bit items
+// come from them. clear_received_items goes back to the game's own counts.
+void set_received_items(const std::vector<int64_t>& items, bool jinjos_randomized);
+void clear_received_items();
+// Whether the port applies this item yet.
+bool is_applied_item(int64_t id);
+// Sets the flag-bit items in the flag block; once per game frame.
+void apply_item_flags(uint8_t* rdram);
 
 } // namespace tooie::ap

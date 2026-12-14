@@ -94,6 +94,8 @@ void request_resend_all() {
 
 void on_frame(uint8_t* rdram, recomp_context* ctx) {
     (void)ctx;
+    apply_item_flags(rdram);
+
     const uint32_t block = rd32(rdram, kFlagBlockPointer);
     if ((block >> 24) != 0x80U || block + kFlagBlockSize > kRdramLimit) {
         return;  // no block during some loads: keep the last values

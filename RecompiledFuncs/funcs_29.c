@@ -5069,6 +5069,7 @@ L_800D0340:
 RECOMP_FUNC void func_800D035C(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_item_count(rdram, ctx)) return;
     // 0x800D035C: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x800D0360: sw          $s2, 0x1C($sp)
@@ -8234,6 +8235,7 @@ L_800D1318:
 RECOMP_FUNC void func_800D1338(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_jinjo_count(rdram, ctx)) return;
     // 0x800D1338: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x800D133C: sw          $s3, 0x20($sp)

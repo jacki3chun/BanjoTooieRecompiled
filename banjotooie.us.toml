@@ -732,3 +732,18 @@ func = "sumole_entrypoint_16"
 before_vram = 0x80801AA0
 text = "tooie_on_jamjars_move_learned(rdram, ctx, final_move);"
 
+
+# Archipelago (src/ap/ap_items.cpp): while connected, the totals of the
+# collectibles come from the items the server sent, not from the game's
+# collected flags. func_800D035C counts one kind (a0: 0 Jinjos, 1 Jiggies,
+# 2 honeycombs, 4 Cheato pages, 6 notes, 7 doubloons), func_800D1338 the Jinjos
+# of one family; the hooks answer those and let the rest run as before.
+[[patches.hook]]
+func = "func_800D035C"
+before_vram = 0x800D035C
+text = "if (tooie_ap_item_count(rdram, ctx)) return;"
+
+[[patches.hook]]
+func = "func_800D1338"
+before_vram = 0x800D1338
+text = "if (tooie_ap_jinjo_count(rdram, ctx)) return;"
