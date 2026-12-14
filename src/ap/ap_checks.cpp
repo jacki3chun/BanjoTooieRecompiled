@@ -76,6 +76,14 @@ struct State {
 State g_state;
 std::atomic<bool> g_resend_all{false};
 
+constexpr uint32_t kCurrentMap = 0x80132DC2U;  // u16
+constexpr uint32_t kSaveSlot = 0x8012B3F1U;    // u8, 0-2 once a file is picked
+// HAG-1 defeated: block byte 0x03 bit 3 (the original client's "H1" flag).
+constexpr uint32_t kHag1Byte = 0x03U;
+constexpr uint32_t kHag1Bit = 3U;
+std::atomic<uint32_t> g_map{0};
+std::atomic<bool> g_hag1{false};
+
 std::vector<int64_t> set_locations(const std::array<uint8_t, kFlagBlockSize>& flags) {
     std::vector<int64_t> ids;
     for (const Location& loc : kLocations) {
@@ -87,6 +95,14 @@ std::vector<int64_t> set_locations(const std::array<uint8_t, kFlagBlockSize>& fl
 } // namespace
 
 namespace tooie::ap {
+
+uint32_t current_map() {
+    return g_map.load(std::memory_order_relaxed);
+}
+
+bool hag1_defeated() {
+    return g_hag1.load(std::memory_order_relaxed);
+}
 
 void request_resend_all() {
     g_resend_all.store(true, std::memory_order_release);
@@ -105,6 +121,9 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
     for (uint32_t i = 0; i < kFlagBlockSize; ++i) {
         flags[i] = static_cast<uint8_t>(rd8(rdram, block + i));
     }
+    g_map.store(static_cast<uint16_t>(MEM_HU(0, static_cast<gpr>(static_cast<int32_t>(kCurrentMap)))),
+                std::memory_order_relaxed);
+    g_hag1.store(rd8(rdram, kSaveSlot) < 3 && (flags[kHag1Byte] >> kHag1Bit) & 1U, std::memory_order_relaxed);
 
     if (!g_state.have_baseline) {
         g_state = {true, block, flags};

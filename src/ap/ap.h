@@ -19,6 +19,11 @@ void on_frame(uint8_t* rdram, recomp_context* ctx);
 // Called once per rendered frame, on the UI thread (update_gfx in main.cpp).
 void ui_update();
 
+// The game's state the goal depends on, as of the last game frame (ap_checks.cpp).
+// Thread-safe.
+uint32_t current_map();
+bool hag1_defeated();
+
 // Called once before the game can start (main.cpp): sets up the choice of save
 // file, which waits for the player to connect or play offline.
 void install();

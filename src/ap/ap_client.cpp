@@ -53,6 +53,59 @@ size_t g_items_seen = 0;
 bool g_items_published = false;
 tooie::ap::SlotOptions g_options;
 
+// The goal (yaml victory_condition) and its lengths.
+enum Goal : int64_t {
+    kGoalHag1 = 0,
+    kGoalMinigameHunt = 1,
+    kGoalBossHunt = 2,
+    kGoalJinjoFamilyRescue = 3,
+    kGoalWonderwing = 4,
+    kGoalTokenHunt = 5,
+    kGoalBossHuntAndHag1 = 6,
+};
+struct GoalOptions {
+    int64_t goal = kGoalHag1;
+    int64_t minigame_hunt_length = -1;
+    int64_t boss_hunt_length = -1;
+    int64_t jinjo_family_rescue_length = -1;
+    int64_t token_hunt_length = -1;
+};
+GoalOptions g_goal;
+bool g_goal_sent = false;
+uint32_t g_mumbo_tokens = 0;
+constexpr int64_t kMumboToken = 1230798;
+constexpr uint32_t kEndGameMap = 0x191;
+
+// The Mumbo Token locations that come with another location's check, for the
+// goals that have them (as the original client's mumbo_tokens_loc).
+struct TokenLocation {
+    int64_t with;   // the location whose check brings it
+    int64_t token;  // the token location
+    int kind;       // 0 minigame (goals 1, 4), 1 boss (2, 4, 6), 2 Jinjo family (3, 4)
+};
+constexpr TokenLocation kTokenLocations[] = {
+    {1230598, 1230968, 0}, {1230610, 1230969, 0}, {1230616, 1230970, 0}, {1230617, 1230971, 0},
+    {1230619, 1230972, 0}, {1230620, 1230973, 0}, {1230626, 1230974, 0}, {1230641, 1230975, 0},
+    {1230648, 1230976, 0}, {1230654, 1230977, 0}, {1230663, 1230978, 0}, {1230668, 1230979, 0},
+    {1230670, 1230980, 0}, {1230673, 1230981, 0}, {1230749, 1230982, 0},
+    {1230596, 1230960, 1}, {1230606, 1230961, 1}, {1230618, 1230962, 1}, {1230632, 1230963, 1},
+    {1230639, 1230964, 1}, {1230745, 1230965, 1}, {1230656, 1230966, 1}, {1230666, 1230967, 1},
+    {1230676, 1230983, 2}, {1230677, 1230984, 2}, {1230678, 1230985, 2}, {1230679, 1230986, 2},
+    {1230680, 1230987, 2}, {1230681, 1230988, 2}, {1230682, 1230989, 2}, {1230683, 1230990, 2},
+    {1230684, 1230991, 2},
+};
+
+bool goal_has_tokens(int kind) {
+    switch (g_goal.goal) {
+    case kGoalMinigameHunt: return kind == 0;
+    case kGoalBossHunt: return kind == 1;
+    case kGoalJinjoFamilyRescue: return kind == 2;
+    case kGoalWonderwing: return true;
+    case kGoalBossHuntAndHag1: return kind == 1;
+    default: return false;
+    }
+}
+
 // Checks from the game thread.
 std::mutex g_queue_mutex;
 std::set<int64_t> g_queue;
@@ -207,6 +260,8 @@ void stop_session() {
         g_ap = nullptr;
     }
     g_was_authenticated = false;
+    g_goal_sent = false;
+    g_mumbo_tokens = 0;
     g_items_seen = 0;
     g_items_published = false;
     tooie::ap::clear_received_items();
@@ -312,6 +367,11 @@ void send_queued_checks() {
     if (checks.empty() || g_ap == nullptr) {
         return;
     }
+    for (const TokenLocation& t : kTokenLocations) {
+        if (checks.count(t.with) != 0 && goal_has_tokens(t.kind)) {
+            checks.insert(t.token);
+        }
+    }
     AP_SendItems(g_ap, checks);
     tooie::ap::log_line("sent %zu check(s) to the server", checks.size());
 }
@@ -341,11 +401,56 @@ void update_received_items() {
     }
     std::vector<int64_t> items;
     items.reserve(count);
+    g_mumbo_tokens = 0;
     for (size_t i = 0; i < count; ++i) {
         items.push_back(AP_GetAllReceivedItem(g_ap, i));
+        if (items.back() == kMumboToken) ++g_mumbo_tokens;
     }
     tooie::ap::set_received_items(items, g_options);
     g_items_published = true;
+}
+
+std::string goal_text() {
+    auto tokens = [](const char* what, int64_t length) {
+        return std::string(what) + " (" + std::to_string(length) + " Mumbo Tokens)";
+    };
+    switch (g_goal.goal) {
+    case kGoalHag1: return "defeat HAG-1";
+    case kGoalMinigameHunt: return tokens("minigame hunt", g_goal.minigame_hunt_length);
+    case kGoalBossHunt: return tokens("boss hunt", g_goal.boss_hunt_length);
+    case kGoalJinjoFamilyRescue:
+        return tokens("Jinjo family rescue", g_goal.jinjo_family_rescue_length) + ", then go to the end-game map";
+    case kGoalWonderwing: return "Wonderwing challenge: 32 Mumbo Tokens, then defeat HAG-1";
+    case kGoalTokenHunt: return tokens("token hunt", g_goal.token_hunt_length) + ", then go to the end-game map";
+    case kGoalBossHuntAndHag1: return tokens("boss hunt", g_goal.boss_hunt_length) + ", then defeat HAG-1";
+    default: return "unknown goal " + std::to_string(g_goal.goal);
+    }
+}
+
+// The goal's condition, as the original client's check_victory.
+bool goal_reached() {
+    auto enough = [](int64_t length) { return length > 0 && g_mumbo_tokens >= static_cast<uint64_t>(length); };
+    switch (g_goal.goal) {
+    case kGoalHag1:
+    case kGoalWonderwing:
+    case kGoalBossHuntAndHag1:
+        return tooie::ap::hag1_defeated();
+    case kGoalMinigameHunt: return enough(g_goal.minigame_hunt_length);
+    case kGoalBossHunt: return enough(g_goal.boss_hunt_length);
+    case kGoalJinjoFamilyRescue:
+        return enough(g_goal.jinjo_family_rescue_length) && tooie::ap::current_map() == kEndGameMap;
+    case kGoalTokenHunt: return enough(g_goal.token_hunt_length) && tooie::ap::current_map() == kEndGameMap;
+    default: return false;
+    }
+}
+
+void check_goal() {
+    if (g_goal_sent || !g_items_published || !goal_reached()) {
+        return;
+    }
+    AP_StoryComplete(g_ap);
+    g_goal_sent = true;
+    tooie::ap::log_line("goal complete (%s): sent to the server", goal_text().c_str());
 }
 
 void update_session() {
@@ -367,6 +472,12 @@ void update_session() {
             g_options.randomize_bt_moves = slot_option("randomize_bt_moves", 1) != 0;
             g_options.randomize_bk_moves = slot_option("randomize_bk_moves", 0);
             g_options.honeyb_rewards = slot_option("honeyb_rewards", 1) != 0;
+            g_goal.goal = slot_option("victory_condition", kGoalHag1);
+            g_goal.minigame_hunt_length = slot_option("minigame_hunt_length", -1);
+            g_goal.boss_hunt_length = slot_option("boss_hunt_length", -1);
+            g_goal.jinjo_family_rescue_length = slot_option("jinjo_family_rescue_length", -1);
+            g_goal.token_hunt_length = slot_option("token_hunt_length", -1);
+            tooie::ap::log_line("goal: %s", goal_text().c_str());
             tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld, "
                                 "honeyb_rewards %d",
                                 g_options.randomize_jinjos, g_options.randomize_bt_moves,
@@ -401,6 +512,7 @@ void update_session() {
     if (g_ap != nullptr && g_was_authenticated) {
         send_queued_checks();
         update_received_items();
+        check_goal();
         const auto& splits = tooie::ap::split_locations();
         for (size_t i = 0; i < splits.size(); ++i) {
             if (AP_GetLocationIsChecked(g_ap, splits[i])) tooie::ap::set_split_checked(i, true);
