@@ -102,10 +102,11 @@ int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx);
 // and the function should return at once.
 int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx);
-// Around chsilo's outside entry points: begin is nonzero when it opened the
-// silo scope, which end closes.
-int tooie_ap_silo_begin(void);
-void tooie_ap_silo_end(void);
+// Around the outside entry points of the actors that give split locations
+// (1 chsilo, 2 chcheato and chcheatomenu): begin is nonzero when it opened the
+// scope, which end closes.
+int tooie_ap_scope_begin(int scope);
+void tooie_ap_scope_end(void);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);
 void tooie_rt64_push_player_root(uint8_t* rdram, recomp_context* ctx);

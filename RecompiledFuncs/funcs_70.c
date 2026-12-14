@@ -18509,7 +18509,7 @@ L_808009D8:
 RECOMP_FUNC void func_808009E8_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
-    if (tooie_ap_silo_begin()) { func_808009E8_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }
+    if (tooie_ap_scope_begin(1)) { func_808009E8_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808009E8: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x808009EC: sw          $ra, 0x14($sp)
@@ -18853,7 +18853,7 @@ L_80800B74:
 RECOMP_FUNC void func_80800B80_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
-    if (tooie_ap_silo_begin()) { func_80800B80_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }
+    if (tooie_ap_scope_begin(1)) { func_80800B80_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800B80: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800B84: sw          $ra, 0x1C($sp)
@@ -19944,7 +19944,7 @@ L_80801070:
 RECOMP_FUNC void func_80801080_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
-    if (tooie_ap_silo_begin()) { func_80801080_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }
+    if (tooie_ap_scope_begin(1)) { func_80801080_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80801080: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80801084: addiu       $at, $zero, 0x1F
@@ -20227,7 +20227,7 @@ L_808011B8:
 RECOMP_FUNC void func_808011C8_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
-    if (tooie_ap_silo_begin()) { func_808011C8_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }
+    if (tooie_ap_scope_begin(1)) { func_808011C8_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808011C8: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x808011CC: sw          $ra, 0x14($sp)

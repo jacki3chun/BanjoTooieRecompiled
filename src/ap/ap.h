@@ -41,10 +41,11 @@ struct SlotOptions {
 // come from them. clear_received_items goes back to the game's own counts.
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options);
 void clear_received_items();
-// The Jamjars silo locations, and whether each is checked (the client keeps
-// these up to date from the server; ap_items.cpp marks one when it's taught).
-const std::vector<int64_t>& silo_locations();
-void set_silo_checked(size_t index, bool checked);
+// The locations whose check is an item's own bit (Jamjars' silos, Cheato's
+// rewards; ap_splits.inc), and whether each is checked (the client keeps these
+// up to date from the server; ap_items.cpp marks one when it's given).
+const std::vector<int64_t>& split_locations();
+void set_split_checked(size_t index, bool checked);
 // Whether the port applies this item yet.
 bool is_applied_item(int64_t id);
 // Sets the flag-bit items in the flag block; once per game frame.

@@ -23,12 +23,21 @@
 // Amaze-O-Gaze, the Dino roar and Breegull Bash, whose locations the port
 // can't see yet; their items are only ever set.
 //
-// Jamjars' silos teach a move by setting its bit, so in the game "taught here"
-// and "have the move" are one flag. The AP patch splits them, and so do we: a
-// silo's write of its move bit is its location's check (and is dropped), and
-// while the silo actor runs (chsilo, bracketed by tooie_ap_silo_begin/end),
-// reading a move bit answers whether that silo's location is checked, so a
-// move received before its silo was visited can still be taught there.
+// Jamjars' silos teach a move by setting its bit, and Cheato gives a cheat
+// the same way, so in the game "given here" and "have it" are one flag
+// (ap_splits.inc). The AP patch splits them, and so do we: the giver's write
+// of the bit is its location's check (and is dropped), and while the giver
+// runs (chsilo, chcheato and chcheatomenu, bracketed by tooie_ap_scope_begin
+// and _end), reading the bit answers whether its location is checked, so an
+// item received before its location was visited can still be given there.
+// The cheats are managed like the moves (Cheato's rewards the seed doesn't
+// randomize hold their own cheat).
+//
+// The collectibles that are also spent (honeycombs, Cheato pages, tickets,
+// doubloons, beans) are an inventory too, kept obfuscated in the block at
+// *0x8012B250; it is kept at what was received minus what was spent (read from
+// the flags the spending sets), as the AP patch does. Cheato's pages are spent
+// by his rewards, so 5 per Cheato location checked.
 //
 // The client (UI thread) publishes the items; the hooks and on_frame (game
 // thread) read them.
@@ -87,17 +96,20 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-struct Silo {
+enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2 };
+
+struct Split {
     int64_t location;
     uint8_t byte;
     uint8_t bit;
     const char* name;
+    int scope;
 };
 
-constexpr Silo kSilos[] = {
-#include "ap_silos.inc"
+constexpr Split kSplits[] = {
+#include "ap_splits.inc"
 };
-constexpr size_t kSiloCount = std::size(kSilos);
+constexpr size_t kSplitCount = std::size(kSplits);
 
 // Progressive moves: each one received gives the next item of its sequence
 // (the original client's AP_PROGRESSIVE_SEQUENCE).
@@ -123,6 +135,7 @@ constexpr int64_t kManagedBtMoves[] = {
     1230762, 1230763, 1230764, 1230765, 1230766, 1230767, 1230768, 1230769, 1230770,
     1230771, 1230772, 1230773, 1230774, 1230775, 1230776,  // the 24 silo moves
     1230777, 1230778,                                      // Roysten: faster swimming, double air
+    1230917, 1230918, 1230919, 1230920, 1230921,           // Cheato's cheats
 };
 constexpr int64_t kBlueEggs = 1230823;
 constexpr int64_t kTalonTrot = 1230815;
@@ -155,8 +168,24 @@ std::vector<uint16_t> g_set_bits;    // received: keep set
 std::vector<uint16_t> g_clear_bits;  // managed and not received: keep clear
 std::array<bool, kFlagCount> g_managed{};
 
-std::array<std::atomic<bool>, kSiloCount> g_silo_checked{};
-bool g_in_silo = false;  // game thread only
+std::array<std::atomic<bool>, kSplitCount> g_split_checked{};
+int g_scope = kScopeNone;  // game thread only
+
+// The spendable collectibles: received, and their slot in the inventory.
+struct Spendable {
+    uint32_t index;  // inventory slot; the game's item id is 0x40 + index
+    std::atomic<uint32_t> received{0};
+};
+constexpr uint32_t kInventoryPointer = 0x8012B250U;
+// Each slot is stored XORed with a halfword of the game's code here.
+constexpr uint32_t kInventoryKeys = 0x800D1A04U;
+Spendable g_honeycombs_held{9};
+Spendable g_pages_held{10};
+Spendable g_tickets_held{13};
+Spendable g_doubloons_held{14};
+Spendable g_beans_held{16};
+constexpr int64_t kTicket = 1230922;
+constexpr int64_t kBean = 1230924;
 
 uint32_t rd8(uint8_t* rdram, uint32_t a) {
     return static_cast<uint8_t>(MEM_BU(0, static_cast<gpr>(static_cast<int32_t>(a))));
@@ -194,6 +223,59 @@ void log_answer(const char* what, uint32_t index, uint32_t value) {
     tooie::ap::log_line("answered %s %u: %u", what, index, value);
 }
 
+uint32_t rd16(uint8_t* rdram, uint32_t a) {
+    return static_cast<uint16_t>(MEM_HU(0, static_cast<gpr>(static_cast<int32_t>(a))));
+}
+void wr16(uint8_t* rdram, uint32_t a, uint16_t v) {
+    MEM_H(0, static_cast<gpr>(static_cast<int32_t>(a))) = static_cast<int16_t>(v);
+}
+
+// What the flags say was spent of each kind (the AP patch's rules).
+uint32_t spent(uint8_t* rdram, uint32_t block, uint32_t index) {
+    auto flag = [&](uint32_t byte, uint32_t bit) { return (rd8(rdram, block + byte) >> bit) & 1U; };
+    switch (index) {
+    case 9: {  // honeycombs: Honey B's upgrades cost 1, 3, 5, 7, 9
+        const uint32_t level = (rd8(rdram, block + 0x98) >> 2) & 7U;
+        return level * level;
+    }
+    case 10: {  // Cheato pages: 5 per reward
+        uint32_t rewards = 0;
+        for (size_t i = 0; i < kSplitCount; ++i) {
+            if (kSplits[i].scope == kScopeCheato && g_split_checked[i].load(std::memory_order_relaxed)) ++rewards;
+        }
+        return rewards * 5;
+    }
+    case 13:  // tickets: all, once handed in
+        return flag(0x04, 2) ? ~0U : 0;
+    case 14:  // doubloons: Pawno's Jiggy and Cheato page, and two more
+        return flag(0x11, 4) * 20 + flag(0x11, 5) * 5 + flag(0x13, 2) * 2 + flag(0x17, 0);
+    case 16:  // beans: one per bean planted
+        return flag(0x65, 7) + flag(0x65, 6);
+    default:
+        return 0;
+    }
+}
+
+void sync_inventory(uint8_t* rdram, uint32_t block) {
+    const uint32_t inventory = rd32(rdram, kInventoryPointer);
+    if ((inventory >> 24) != 0x80U || inventory + 0x40 > kRdramLimit) {
+        return;
+    }
+    for (Spendable* s : {&g_honeycombs_held, &g_pages_held, &g_tickets_held, &g_doubloons_held, &g_beans_held}) {
+        const uint32_t received = s->received.load(std::memory_order_relaxed);
+        const uint32_t used = spent(rdram, block, s->index);
+        const uint32_t target = used >= received ? 0 : received - used;
+        const uint32_t key = rd16(rdram, kInventoryKeys + s->index * 8U);
+        const uint32_t slot = inventory + s->index * 2U;
+        const uint32_t current = rd16(rdram, slot) ^ key;
+        if (current != target) {
+            wr16(rdram, slot, static_cast<uint16_t>(target ^ key));
+            tooie::ap::log_line("inventory slot %u: %u -> %u (received %u, spent %u)", s->index, current, target,
+                                received, used == ~0U ? received : used);
+        }
+    }
+}
+
 bool answering(uint8_t* rdram) {
     return g_active.load(std::memory_order_acquire) && rd8(rdram, kSaveSlot) < 3;
 }
@@ -203,7 +285,7 @@ bool answering(uint8_t* rdram) {
 namespace tooie::ap {
 
 bool is_applied_item(int64_t id) {
-    return id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
+    return id == kTicket || id == kBean || id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
            id == kTrebleClef || id == kNotes || id == kBassClef ||
            (id >= kFirstJinjo && id < kFirstJinjo + 9) || bit_items_by_id().count(id) != 0 ||
            std::any_of(std::begin(kProgressive), std::end(kProgressive),
@@ -212,7 +294,7 @@ bool is_applied_item(int64_t id) {
 
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options) {
     const bool jinjos_randomized = options.randomize_jinjos;
-    uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0;
+    uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0, tickets = 0, beans = 0;
     std::array<uint32_t, 9> jinjos{};
     std::vector<uint16_t> bits;
     const auto& by_id = bit_items_by_id();
@@ -240,7 +322,9 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     }
 
     for (int64_t id : expanded) {
-        if (id == kJiggy) ++jiggies;
+        if (id == kTicket) ++tickets;
+        else if (id == kBean) ++beans;
+        else if (id == kJiggy) ++jiggies;
         else if (id == kHoneycomb) ++honeycombs;
         else if (id == kCheatoPage) ++pages;
         else if (id == kDoubloon) ++doubloons;
@@ -257,6 +341,11 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_pages.store(pages, std::memory_order_relaxed);
     g_doubloons.store(doubloons, std::memory_order_relaxed);
     g_notes.store(notes, std::memory_order_relaxed);
+    g_honeycombs_held.received.store(honeycombs, std::memory_order_relaxed);
+    g_pages_held.received.store(pages, std::memory_order_relaxed);
+    g_tickets_held.received.store(tickets, std::memory_order_relaxed);
+    g_doubloons_held.received.store(doubloons, std::memory_order_relaxed);
+    g_beans_held.received.store(beans, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
     std::array<bool, kFlagCount> managed{};
@@ -288,8 +377,9 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
 
     uint32_t jinjo_total = 0;
     for (uint32_t n : jinjos) jinjo_total += n;
-    log_line("items now: %u Jiggies, %u notes, %u honeycombs, %u Cheato pages, %u doubloons, %u Jinjos%s",
-             jiggies, notes, honeycombs, pages, doubloons, jinjo_total,
+    log_line("items now: %u Jiggies, %u notes, %u honeycombs, %u Cheato pages, %u doubloons, %u tickets, "
+             "%u beans, %u Jinjos%s",
+             jiggies, notes, honeycombs, pages, doubloons, tickets, beans, jinjo_total,
              jinjos_randomized ? "" : " (Jinjos not randomized: the game counts its own)");
 }
 
@@ -299,20 +389,20 @@ void clear_received_items() {
     g_set_bits.clear();
     g_clear_bits.clear();
     g_managed = {};
-    for (auto& c : g_silo_checked) c.store(false, std::memory_order_relaxed);
+    for (auto& c : g_split_checked) c.store(false, std::memory_order_relaxed);
 }
 
-const std::vector<int64_t>& silo_locations() {
+const std::vector<int64_t>& split_locations() {
     static const std::vector<int64_t> ids = [] {
         std::vector<int64_t> v;
-        for (const Silo& s : kSilos) v.push_back(s.location);
+        for (const Split& s : kSplits) v.push_back(s.location);
         return v;
     }();
     return ids;
 }
 
-void set_silo_checked(size_t index, bool checked) {
-    if (index < kSiloCount) g_silo_checked[index].store(checked, std::memory_order_relaxed);
+void set_split_checked(size_t index, bool checked) {
+    if (index < kSplitCount) g_split_checked[index].store(checked, std::memory_order_relaxed);
 }
 
 void apply_item_flags(uint8_t* rdram) {
@@ -343,6 +433,7 @@ void apply_item_flags(uint8_t* rdram) {
             wr8(rdram, a, static_cast<uint8_t>(v & ~mask));
         }
     }
+    sync_inventory(rdram, block);
 }
 
 } // namespace tooie::ap
@@ -381,23 +472,23 @@ extern "C" int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx) {
     return 1;
 }
 
-// chsilo's functions the game calls from outside, on entry: nonzero when this
-// call opened the silo scope (the hook then runs the function and closes it).
-extern "C" int tooie_ap_silo_begin(void) {
-    if (g_in_silo) return 0;
-    g_in_silo = true;
+// The giver's functions the game calls from outside, on entry: nonzero when
+// this call opened the scope (the hook then runs the function and closes it).
+extern "C" int tooie_ap_scope_begin(int scope) {
+    if (g_scope != kScopeNone) return 0;
+    g_scope = scope;
     return 1;
 }
 
-extern "C" void tooie_ap_silo_end(void) {
-    g_in_silo = false;
+extern "C" void tooie_ap_scope_end(void) {
+    g_scope = kScopeNone;
 }
 
 namespace {
-// The silo whose move is this block bit, or -1.
-int silo_of_bit(int32_t bit) {
-    for (size_t i = 0; i < kSiloCount; ++i) {
-        if (kSilos[i].byte * 8 + kSilos[i].bit == bit) return static_cast<int>(i);
+// The split location whose item is this block bit, or -1.
+int split_of_bit(int32_t bit) {
+    for (size_t i = 0; i < kSplitCount; ++i) {
+        if (kSplits[i].byte * 8 + kSplits[i].bit == bit) return static_cast<int>(i);
     }
     return -1;
 }
@@ -410,11 +501,11 @@ int32_t block_bit_of_flag(int32_t flag) {
 // func_800DA298 (read a game flag), on entry: a0 = flag.
 extern "C" int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx) {
     (void)rdram;
-    if (!g_in_silo || !g_active.load(std::memory_order_acquire)) return 0;
+    if (g_scope == kScopeNone || !g_active.load(std::memory_order_acquire)) return 0;
     const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
-    const int silo = bit < 0 ? -1 : silo_of_bit(bit);
-    if (silo < 0) return 0;
-    ctx->r2 = g_silo_checked[static_cast<size_t>(silo)].load(std::memory_order_relaxed) ? 1 : 0;
+    const int split = bit < 0 ? -1 : split_of_bit(bit);
+    if (split < 0 || kSplits[static_cast<size_t>(split)].scope != g_scope) return 0;
+    ctx->r2 = g_split_checked[static_cast<size_t>(split)].load(std::memory_order_relaxed) ? 1 : 0;
     return 1;
 }
 
@@ -424,10 +515,11 @@ extern "C" int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx) {
     if (!g_active.load(std::memory_order_acquire)) return 0;
     const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
     if (bit < 0) return 0;
-    if (const int silo = silo_of_bit(bit); silo >= 0 && static_cast<uint32_t>(ctx->r5) != 0) {
-        const Silo& s = kSilos[static_cast<size_t>(silo)];
-        if (!g_silo_checked[static_cast<size_t>(silo)].exchange(true)) {
-            tooie::ap::log_line("check: %s [SILO] (location %lld, taught)", s.name, static_cast<long long>(s.location));
+    if (const int split = split_of_bit(bit); split >= 0 && static_cast<uint32_t>(ctx->r5) != 0) {
+        const Split& s = kSplits[static_cast<size_t>(split)];
+        if (!g_split_checked[static_cast<size_t>(split)].exchange(true)) {
+            tooie::ap::log_line("check: %s (location %lld, given%s)", s.name, static_cast<long long>(s.location),
+                                g_scope == s.scope ? "" : " outside its scope");
         }
         tooie::ap::queue_checks({s.location});
         return 1;

@@ -757,24 +757,65 @@ func = "func_800DA298"
 before_vram = 0x800DA298
 text = "if (tooie_ap_flag_read(rdram, ctx)) return;"
 
-# chsilo's functions the game calls from outside (none is called from inside
-# the overlay): each runs inside the silo scope the flag read tests.
+# The functions the game calls from outside (none is called from inside its
+# overlay) of the actors that give split locations: chsilo (scope 1), chcheato
+# and chcheatomenu (scope 2). Each runs inside the scope the flag read tests.
 [[patches.hook]]
 func = "func_808009E8_chsilo"
 before_vram = 0x808009E8
-text = "if (tooie_ap_silo_begin()) { func_808009E8_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+text = "if (tooie_ap_scope_begin(1)) { func_808009E8_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"
 
 [[patches.hook]]
 func = "func_80800B80_chsilo"
 before_vram = 0x80800B80
-text = "if (tooie_ap_silo_begin()) { func_80800B80_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+text = "if (tooie_ap_scope_begin(1)) { func_80800B80_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"
 
 [[patches.hook]]
 func = "func_80801080_chsilo"
 before_vram = 0x80801080
-text = "if (tooie_ap_silo_begin()) { func_80801080_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+text = "if (tooie_ap_scope_begin(1)) { func_80801080_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"
 
 [[patches.hook]]
 func = "func_808011C8_chsilo"
 before_vram = 0x808011C8
-text = "if (tooie_ap_silo_begin()) { func_808011C8_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+text = "if (tooie_ap_scope_begin(1)) { func_808011C8_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_8080000C_chcheato"
+before_vram = 0x8080000C
+text = "if (tooie_ap_scope_begin(2)) { func_8080000C_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800068_chcheato"
+before_vram = 0x80800068
+text = "if (tooie_ap_scope_begin(2)) { func_80800068_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800204_chcheato"
+before_vram = 0x80800204
+text = "if (tooie_ap_scope_begin(2)) { func_80800204_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_8080035C_chcheato"
+before_vram = 0x8080035C
+text = "if (tooie_ap_scope_begin(2)) { func_8080035C_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_8080000C_chcheatomenu"
+before_vram = 0x8080000C
+text = "if (tooie_ap_scope_begin(2)) { func_8080000C_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800014_chcheatomenu"
+before_vram = 0x80800014
+text = "if (tooie_ap_scope_begin(2)) { func_80800014_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808000D4_chcheatomenu"
+before_vram = 0x808000D4
+text = "if (tooie_ap_scope_begin(2)) { func_808000D4_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800150_chcheatomenu"
+before_vram = 0x80800150
+text = "if (tooie_ap_scope_begin(2)) { func_80800150_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }"

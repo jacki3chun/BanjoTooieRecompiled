@@ -7299,6 +7299,7 @@ RECOMP_FUNC void chcheato_entrypoint_0(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_8080000C_chcheato(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_8080000C_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080000C: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800010: sw          $ra, 0x14($sp)
@@ -7371,6 +7372,7 @@ RECOMP_FUNC void func_8080000C_chcheato(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_80800068_chcheato(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_80800068_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800068: lui         $at, 0x4316
     ctx->r1 = S32(0X4316 << 16);
     // 0x8080006C: mtc1        $at, $f0
@@ -7721,6 +7723,7 @@ L_808001F4:
 RECOMP_FUNC void func_80800204_chcheato(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_80800204_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800204: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x80800208: sw          $s0, 0x20($sp)
@@ -7982,6 +7985,7 @@ L_8080034C:
 RECOMP_FUNC void func_8080035C_chcheato(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_8080035C_chcheato(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080035C: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800360: sw          $ra, 0x14($sp)
@@ -10086,6 +10090,7 @@ RECOMP_FUNC void chcheatomenu_entrypoint_0(uint8_t* rdram, recomp_context* ctx) 
 RECOMP_FUNC void func_8080000C_chcheatomenu(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_8080000C_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080000C: jr          $ra
     // 0x80800010: sw          $a0, 0x0($sp)
     MEM_W(0X0, ctx->r29) = ctx->r4;
@@ -10096,6 +10101,7 @@ RECOMP_FUNC void func_8080000C_chcheatomenu(uint8_t* rdram, recomp_context* ctx)
 RECOMP_FUNC void func_80800014_chcheatomenu(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_80800014_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800014: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800018: sw          $ra, 0x1C($sp)
@@ -10263,6 +10269,7 @@ L_808000C4:
 RECOMP_FUNC void func_808000D4_chcheatomenu(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_808000D4_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808000D4: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x808000D8: addiu       $at, $zero, 0x20
@@ -10364,6 +10371,7 @@ L_80800140:
 RECOMP_FUNC void func_80800150_chcheatomenu(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(2)) { func_80800150_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800150: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800154: sw          $ra, 0x14($sp)

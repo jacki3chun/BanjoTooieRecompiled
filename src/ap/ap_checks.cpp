@@ -41,6 +41,15 @@ constexpr Location kLocations[] = {
 #include "ap_locations.inc"
 };
 
+// Honey B's rewards are a counter, not flags: byte 0x98 bits 2-4 count the
+// health upgrades she has given, and reward n is checked once it reaches n.
+constexpr uint32_t kHoneyBByte = 0x98U;
+constexpr int64_t kHoneyBRewards[] = {1230997, 1230998, 1230999, 1231000, 1231001};
+uint32_t honeyb_level(const std::array<uint8_t, 0xB0>& flags) {
+    const uint32_t level = (flags[kHoneyBByte] >> 2) & 7U;
+    return level > std::size(kHoneyBRewards) ? static_cast<uint32_t>(std::size(kHoneyBRewards)) : level;
+}
+
 uint32_t rd8(uint8_t* rdram, uint32_t a) {
     return static_cast<uint8_t>(MEM_BU(0, static_cast<gpr>(static_cast<int32_t>(a))));
 }
@@ -81,6 +90,7 @@ std::vector<int64_t> set_locations(const std::array<uint8_t, kFlagBlockSize>& fl
     for (const Location& loc : kLocations) {
         if (flags[loc.byte] & (1U << loc.bit)) ids.push_back(loc.id);
     }
+    for (uint32_t i = 0; i < honeyb_level(flags); ++i) ids.push_back(kHoneyBRewards[i]);
     return ids;
 }
 
@@ -148,6 +158,7 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
             }
         }
     }
+    const uint32_t old_honeyb = honeyb_level(g_state.flags);
     g_state.flags = flags;
 
     if (found.size() > kLoadThreshold || cleared > kLoadThreshold) {
@@ -159,6 +170,11 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
         return;
     }
     std::vector<int64_t> ids;
+    for (uint32_t i = old_honeyb; i < honeyb_level(flags); ++i) {
+        log_line("check: IoH: Honey B's Reward %u [HONEYB] (location %lld)", i + 1,
+                 static_cast<long long>(kHoneyBRewards[i]));
+        ids.push_back(kHoneyBRewards[i]);
+    }
     for (uint16_t i : found) {
         const Location& loc = kLocations[i];
         log_line("check: %s [%s] (location %u, flag byte 0x%02X bit %u)",

@@ -328,9 +328,9 @@ void update_session() {
     if (g_ap != nullptr && g_was_authenticated) {
         send_queued_checks();
         update_received_items();
-        const auto& silos = tooie::ap::silo_locations();
-        for (size_t i = 0; i < silos.size(); ++i) {
-            if (AP_GetLocationIsChecked(g_ap, silos[i])) tooie::ap::set_silo_checked(i, true);
+        const auto& splits = tooie::ap::split_locations();
+        for (size_t i = 0; i < splits.size(); ++i) {
+            if (AP_GetLocationIsChecked(g_ap, splits[i])) tooie::ap::set_split_checked(i, true);
         }
     }
 }
