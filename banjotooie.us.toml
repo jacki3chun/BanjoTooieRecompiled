@@ -759,7 +759,7 @@ text = "if (tooie_ap_flag_read(rdram, ctx)) return;"
 
 # The functions the game calls from outside (none is called from inside its
 # overlay) of the actors that give split locations: chsilo (scope 1), chcheato
-# and chcheatomenu (scope 2). Each runs inside the scope the flag read tests.
+# and chcheatomenu (scope 2), chhoneyb (scope 3). Each runs inside the scope the flag read tests.
 [[patches.hook]]
 func = "func_808009E8_chsilo"
 before_vram = 0x808009E8
@@ -819,3 +819,51 @@ text = "if (tooie_ap_scope_begin(2)) { func_808000D4_chcheatomenu(rdram, ctx); t
 func = "func_80800150_chcheatomenu"
 before_vram = 0x80800150
 text = "if (tooie_ap_scope_begin(2)) { func_80800150_chcheatomenu(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800194_chhoneyb"
+before_vram = 0x80800194
+text = "if (tooie_ap_scope_begin(3)) { func_80800194_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800240_chhoneyb"
+before_vram = 0x80800240
+text = "if (tooie_ap_scope_begin(3)) { func_80800240_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808002AC_chhoneyb"
+before_vram = 0x808002AC
+text = "if (tooie_ap_scope_begin(3)) { func_808002AC_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800968_chhoneyb"
+before_vram = 0x80800968
+text = "if (tooie_ap_scope_begin(3)) { func_80800968_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800C34_chhoneyb"
+before_vram = 0x80800C34
+text = "if (tooie_ap_scope_begin(3)) { func_80800C34_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800C58_chhoneyb"
+before_vram = 0x80800C58
+text = "if (tooie_ap_scope_begin(3)) { func_80800C58_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800C78_chhoneyb"
+before_vram = 0x80800C78
+text = "if (tooie_ap_scope_begin(3)) { func_80800C78_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+# gcextra's entries 0 and 2 read and raise the extra health, which is also
+# Honey B's level: while she runs, ap_items.cpp answers with her rewards.
+
+[[patches.hook]]
+func = "gcextra_entrypoint_0"
+before_vram = 0x80800000
+text = "if (tooie_ap_extra_health(rdram, ctx, 0)) return;"
+
+[[patches.hook]]
+func = "gcextra_entrypoint_2"
+before_vram = 0x8080002C
+text = "if (tooie_ap_extra_health(rdram, ctx, 2)) return;"

@@ -54,6 +54,7 @@
 #include <vector>
 
 #include "ap.h"
+#include "funcs.h"
 #include "recomp.h"
 #include "tooie_recomp.h"
 
@@ -96,7 +97,7 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2 };
+enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3 };
 
 struct Split {
     int64_t location;
@@ -169,6 +170,26 @@ std::vector<uint16_t> g_clear_bits;  // managed and not received: keep clear
 std::array<bool, kFlagCount> g_managed{};
 
 std::array<std::atomic<bool>, kSplitCount> g_split_checked{};
+
+// Honey B's level and the extra health are one value in the game (3 bits at
+// flag 0x4EA, block byte 0x98 bits 2-4, read and raised through the gcextra
+// overlay's entries 0 and 2; 5 at most). With her rewards randomized, health is
+// the Health Upgrades received, and while she runs (chhoneyb) her level is how
+// many of her rewards are checked; raising it checks the next ones instead.
+constexpr int64_t kHoneyBRewards[] = {1230997, 1230998, 1230999, 1231000, 1231001};
+constexpr size_t kHoneyBCount = std::size(kHoneyBRewards);
+constexpr int64_t kHealthUp = 1230916;
+constexpr uint32_t kHealthByte = 0x98U;
+constexpr uint32_t kHealthShift = 2;
+std::array<std::atomic<bool>, kHoneyBCount> g_honeyb_checked{};
+std::atomic<bool> g_honeyb_managed{false};
+std::atomic<uint32_t> g_health_ups{0};
+
+uint32_t honeyb_level() {
+    uint32_t level = 0;
+    while (level < kHoneyBCount && g_honeyb_checked[level].load(std::memory_order_relaxed)) ++level;
+    return level;
+}
 int g_scope = kScopeNone;  // game thread only
 
 // The spendable collectibles: received, and their slot in the inventory.
@@ -235,7 +256,9 @@ uint32_t spent(uint8_t* rdram, uint32_t block, uint32_t index) {
     auto flag = [&](uint32_t byte, uint32_t bit) { return (rd8(rdram, block + byte) >> bit) & 1U; };
     switch (index) {
     case 9: {  // honeycombs: Honey B's upgrades cost 1, 3, 5, 7, 9
-        const uint32_t level = (rd8(rdram, block + 0x98) >> 2) & 7U;
+        const uint32_t level = g_honeyb_managed.load(std::memory_order_relaxed)
+                                   ? honeyb_level()
+                                   : (rd8(rdram, block + kHealthByte) >> kHealthShift) & 7U;
         return level * level;
     }
     case 10: {  // Cheato pages: 5 per reward
@@ -285,7 +308,7 @@ bool answering(uint8_t* rdram) {
 namespace tooie::ap {
 
 bool is_applied_item(int64_t id) {
-    return id == kTicket || id == kBean || id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
+    return id == kHealthUp || id == kTicket || id == kBean || id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
            id == kTrebleClef || id == kNotes || id == kBassClef ||
            (id >= kFirstJinjo && id < kFirstJinjo + 9) || bit_items_by_id().count(id) != 0 ||
            std::any_of(std::begin(kProgressive), std::end(kProgressive),
@@ -294,7 +317,7 @@ bool is_applied_item(int64_t id) {
 
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options) {
     const bool jinjos_randomized = options.randomize_jinjos;
-    uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0, tickets = 0, beans = 0;
+    uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0, tickets = 0, beans = 0, health_ups = 0;
     std::array<uint32_t, 9> jinjos{};
     std::vector<uint16_t> bits;
     const auto& by_id = bit_items_by_id();
@@ -322,7 +345,8 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     }
 
     for (int64_t id : expanded) {
-        if (id == kTicket) ++tickets;
+        if (id == kHealthUp) ++health_ups;
+        else if (id == kTicket) ++tickets;
         else if (id == kBean) ++beans;
         else if (id == kJiggy) ++jiggies;
         else if (id == kHoneycomb) ++honeycombs;
@@ -346,6 +370,8 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_tickets_held.received.store(tickets, std::memory_order_relaxed);
     g_doubloons_held.received.store(doubloons, std::memory_order_relaxed);
     g_beans_held.received.store(beans, std::memory_order_relaxed);
+    g_health_ups.store(health_ups, std::memory_order_relaxed);
+    g_honeyb_managed.store(options.honeyb_rewards, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
     std::array<bool, kFlagCount> managed{};
@@ -378,8 +404,8 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     uint32_t jinjo_total = 0;
     for (uint32_t n : jinjos) jinjo_total += n;
     log_line("items now: %u Jiggies, %u notes, %u honeycombs, %u Cheato pages, %u doubloons, %u tickets, "
-             "%u beans, %u Jinjos%s",
-             jiggies, notes, honeycombs, pages, doubloons, tickets, beans, jinjo_total,
+             "%u beans, %u Health Upgrades, %u Jinjos%s",
+             jiggies, notes, honeycombs, pages, doubloons, tickets, beans, health_ups, jinjo_total,
              jinjos_randomized ? "" : " (Jinjos not randomized: the game counts its own)");
 }
 
@@ -390,12 +416,16 @@ void clear_received_items() {
     g_clear_bits.clear();
     g_managed = {};
     for (auto& c : g_split_checked) c.store(false, std::memory_order_relaxed);
+    for (auto& c : g_honeyb_checked) c.store(false, std::memory_order_relaxed);
+    g_honeyb_managed.store(false, std::memory_order_relaxed);
+    g_health_ups.store(0, std::memory_order_relaxed);
 }
 
 const std::vector<int64_t>& split_locations() {
     static const std::vector<int64_t> ids = [] {
         std::vector<int64_t> v;
         for (const Split& s : kSplits) v.push_back(s.location);
+        for (int64_t id : kHoneyBRewards) v.push_back(id);
         return v;
     }();
     return ids;
@@ -403,9 +433,10 @@ const std::vector<int64_t>& split_locations() {
 
 void set_split_checked(size_t index, bool checked) {
     if (index < kSplitCount) g_split_checked[index].store(checked, std::memory_order_relaxed);
+    else if (index - kSplitCount < kHoneyBCount) g_honeyb_checked[index - kSplitCount].store(checked, std::memory_order_relaxed);
 }
 
-void apply_item_flags(uint8_t* rdram) {
+void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     if (!g_active.load(std::memory_order_acquire)) {
         return;
     }
@@ -434,6 +465,25 @@ void apply_item_flags(uint8_t* rdram) {
         }
     }
     sync_inventory(rdram, block);
+    if (g_honeyb_managed.load(std::memory_order_relaxed)) {
+        const uint32_t received = g_health_ups.load(std::memory_order_relaxed);
+        const uint32_t target = received > kHoneyBCount ? static_cast<uint32_t>(kHoneyBCount) : received;
+        const uint32_t v = rd8(rdram, block + kHealthByte);
+        const uint32_t current = (v >> kHealthShift) & 7U;
+        if (current != target) {
+            wr8(rdram, block + kHealthByte,
+                static_cast<uint8_t>((v & ~(7U << kHealthShift)) | (target << kHealthShift)));
+            // The game's health refresh: every character's maximum from the new
+            // value, and health refilled (as Honey B's upgrade does).
+            const recomp_context saved = *ctx;
+            func_800D517C(rdram, ctx);
+            *ctx = saved;
+            // Each character's health is 3 bytes from 0x8011B640 (-, health,
+            // maximum); Banjo and Kazooie are character 1.
+            tooie::ap::log_line("extra health: %u -> %u (%u Health Upgrades received), Banjo's maximum now %u",
+                                current, target, received, rd8(rdram, 0x8011B645U));
+        }
+    }
 }
 
 } // namespace tooie::ap
@@ -482,6 +532,32 @@ extern "C" int tooie_ap_scope_begin(int scope) {
 
 extern "C" void tooie_ap_scope_end(void) {
     g_scope = kScopeNone;
+}
+
+// gcextra's entries 0 (read the extra health) and 2 (raise it by a0), on entry:
+// nonzero when answered here (Honey B running, her rewards randomized).
+extern "C" int tooie_ap_extra_health(uint8_t* rdram, recomp_context* ctx, int entry) {
+    (void)rdram;
+    if (g_scope != kScopeHoneyB || !g_honeyb_managed.load(std::memory_order_relaxed) ||
+        !g_active.load(std::memory_order_acquire)) {
+        return 0;
+    }
+    const uint32_t level = honeyb_level();
+    if (entry == 0) {
+        ctx->r2 = level;
+        return 1;
+    }
+    const int32_t by = static_cast<int32_t>(ctx->r4);
+    std::vector<int64_t> ids;
+    for (uint32_t i = level; by > 0 && i < level + static_cast<uint32_t>(by) && i < kHoneyBCount; ++i) {
+        if (!g_honeyb_checked[i].exchange(true)) {
+            tooie::ap::log_line("check: IoH: Honey B's Reward %u (location %lld, given)", i + 1,
+                                static_cast<long long>(kHoneyBRewards[i]));
+        }
+        ids.push_back(kHoneyBRewards[i]);
+    }
+    tooie::ap::queue_checks(ids);
+    return 1;
 }
 
 namespace {

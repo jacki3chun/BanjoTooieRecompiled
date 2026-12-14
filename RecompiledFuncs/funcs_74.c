@@ -31668,6 +31668,7 @@ L_808001EC:
 RECOMP_FUNC void gcextra_entrypoint_0(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_extra_health(rdram, ctx, 0)) return;
     // 0x80800000: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800004: sw          $ra, 0x14($sp)
@@ -31706,6 +31707,7 @@ RECOMP_FUNC void gcextra_entrypoint_1(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void gcextra_entrypoint_2(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_extra_health(rdram, ctx, 2)) return;
     // 0x8080002C: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800030: sw          $ra, 0x14($sp)

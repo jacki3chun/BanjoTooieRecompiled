@@ -267,11 +267,15 @@ bool accept_seed_save() {
     return true;
 }
 
-// A slot data option (the apworld puts them at the top level), or fallback if
-// it's missing.
+// A yaml option, or fallback if it's missing: the apworld puts them in the
+// slot data's "options" object.
 int64_t slot_option(const char* key, int64_t fallback) {
     try {
-        return AP_GetSlotDataInt(g_ap, key);
+        const uintptr_t options = AP_GetSlotDataRaw(g_ap, "options");
+        if (!AP_AccessSlotDataRawDictHasMember(g_ap, options, key)) {
+            return fallback;
+        }
+        return AP_AccessSlotDataRawInt(g_ap, AP_AccessSlotDataRawDict(g_ap, options, key));
     } catch (...) {
         return fallback;
     }
@@ -362,9 +366,11 @@ void update_session() {
             g_options.randomize_jinjos = slot_option("randomize_jinjos", 1) != 0;
             g_options.randomize_bt_moves = slot_option("randomize_bt_moves", 1) != 0;
             g_options.randomize_bk_moves = slot_option("randomize_bk_moves", 0);
-            tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld",
+            g_options.honeyb_rewards = slot_option("honeyb_rewards", 1) != 0;
+            tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld, "
+                                "honeyb_rewards %d",
                                 g_options.randomize_jinjos, g_options.randomize_bt_moves,
-                                static_cast<long long>(g_options.randomize_bk_moves));
+                                static_cast<long long>(g_options.randomize_bk_moves), g_options.honeyb_rewards);
             g_items_published = false;
             set_status("Connected");
             set_menu_shown(false);

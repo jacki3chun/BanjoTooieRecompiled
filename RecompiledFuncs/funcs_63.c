@@ -23951,6 +23951,7 @@ RECOMP_FUNC void func_8080011C_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_80800194_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_80800194_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800194: addiu       $sp, $sp, -0x40
     ctx->r29 = ADD32(ctx->r29, -0X40);
     // 0x80800198: sw          $ra, 0x1C($sp)
@@ -24088,6 +24089,7 @@ L_808001C4:
 RECOMP_FUNC void func_80800240_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_80800240_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800240: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800244: sw          $ra, 0x1C($sp)
@@ -24182,6 +24184,7 @@ L_80800298:
 RECOMP_FUNC void func_808002AC_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_808002AC_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808002AC: addiu       $sp, $sp, -0x40
     ctx->r29 = ADD32(ctx->r29, -0X40);
     // 0x808002B0: sw          $ra, 0x24($sp)
@@ -25606,6 +25609,7 @@ L_8080095C:
 RECOMP_FUNC void func_80800968_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_80800968_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800968: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x8080096C: sw          $s0, 0x20($sp)
@@ -26191,6 +26195,7 @@ RECOMP_FUNC void func_80800C0C_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_80800C34_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_80800C34_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800C34: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800C38: sw          $ra, 0x14($sp)
@@ -26219,6 +26224,7 @@ RECOMP_FUNC void func_80800C34_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_80800C58_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_80800C58_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800C58: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800C5C: sw          $ra, 0x14($sp)
@@ -26245,6 +26251,7 @@ RECOMP_FUNC void func_80800C58_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_80800C78_chhoneyb(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(3)) { func_80800C78_chhoneyb(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800C78: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800C7C: addiu       $at, $zero, 0x1F

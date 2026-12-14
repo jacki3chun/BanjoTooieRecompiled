@@ -38,6 +38,7 @@ struct SlotOptions {
     bool randomize_jinjos = true;
     bool randomize_bt_moves = true;
     int64_t randomize_bk_moves = 0;  // 0 none, 1 McJiggy special, 2 all
+    bool honeyb_rewards = true;      // Honey B gives checks, health comes as items
 };
 
 // Items (ap_items.cpp). The client passes every item received so far, in
@@ -45,14 +46,15 @@ struct SlotOptions {
 // come from them. clear_received_items goes back to the game's own counts.
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options);
 void clear_received_items();
-// The locations whose check is an item's own bit (Jamjars' silos, Cheato's
-// rewards; ap_splits.inc), and whether each is checked (the client keeps these
+// The locations given by an actor whose state is also an item (Jamjars' silos
+// and Cheato's rewards, whose check is the item's own bit, ap_splits.inc; then
+// Honey B's rewards, whose count is the extra health), and whether each is checked (the client keeps these
 // up to date from the server; ap_items.cpp marks one when it's given).
 const std::vector<int64_t>& split_locations();
 void set_split_checked(size_t index, bool checked);
 // Whether the port applies this item yet.
 bool is_applied_item(int64_t id);
 // Sets the flag-bit items in the flag block; once per game frame.
-void apply_item_flags(uint8_t* rdram);
+void apply_item_flags(uint8_t* rdram, recomp_context* ctx);
 
 } // namespace tooie::ap

@@ -103,10 +103,13 @@ int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx);
 // Around the outside entry points of the actors that give split locations
-// (1 chsilo, 2 chcheato and chcheatomenu): begin is nonzero when it opened the
+// (1 chsilo, 2 chcheato and chcheatomenu, 3 chhoneyb): begin is nonzero when it opened the
 // scope, which end closes.
 int tooie_ap_scope_begin(int scope);
 void tooie_ap_scope_end(void);
+// gcextra's entries 0 (read the extra health) and 2 (raise it), on entry:
+// nonzero when answered for Honey B (scope 3).
+int tooie_ap_extra_health(uint8_t* rdram, recomp_context* ctx, int entry);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);
 void tooie_rt64_push_player_root(uint8_t* rdram, recomp_context* ctx);
