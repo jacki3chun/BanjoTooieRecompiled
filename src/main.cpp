@@ -1342,6 +1342,21 @@ int main(int argc, char** argv) {
     std::error_code directory_error;
     std::filesystem::create_directories(config_path, directory_error);
     recomp::register_config_path(config_path);
+#ifdef _WIN32
+    // Launched without a console or a redirect (a double-click), stderr goes
+    // nowhere: keep it in <data folder>/game.log instead, next to
+    // ap_checks.log, so a run can be reported.
+    {
+        const HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+        if (err == nullptr || err == INVALID_HANDLE_VALUE) {
+            const std::filesystem::path log_path = config_path / "game.log";
+            if (_wfreopen(log_path.c_str(), L"w", stderr) != nullptr) {
+                setvbuf(stderr, nullptr, _IONBF, 0);
+                std::fprintf(stderr, "[tooie] game log for %s\n", version_string.c_str());
+            }
+        }
+    }
+#endif
     std::fprintf(stderr, "[tooie] step config_path\n"); std::fflush(stderr);
 
     for (const auto& game : supported_games) {
