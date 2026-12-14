@@ -128,8 +128,7 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
     (void)ctx;
     const uint32_t block = rd32(rdram, kFlagBlockPointer);
     if ((block >> 24) != 0x80U || block + kFlagBlockSize > kRdramLimit) {
-        g_state.have_baseline = false;
-        return;
+        return;  // no block during some loads: keep the last values
     }
 
     std::array<uint8_t, kFlagBlockSize> flags{};
@@ -137,12 +136,16 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
         flags[i] = static_cast<uint8_t>(rd8(rdram, block + i));
     }
 
-    if (!g_state.have_baseline || block != g_state.block) {
+    if (!g_state.have_baseline) {
         g_state = {true, block, flags};
         log_line("flag block at 0x%08X: %zu of %zu locations already set",
                  block, count_set_locations(flags), std::size(kLocations));
         return;
     }
+    // The game reallocates the block on scene loads and copies the flags
+    // across, so a move alone isn't a change: keep comparing with the last
+    // frame's values, so nothing set in the same frame is lost.
+    g_state.block = block;
     if (flags == g_state.flags) {
         return;
     }
