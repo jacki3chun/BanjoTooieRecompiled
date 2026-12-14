@@ -51,6 +51,8 @@ struct SlotOptions {
 // come from them. clear_received_items goes back to the game's own counts.
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options);
 void clear_received_items();
+// Whether HAG-1's fight is open (the client decides from the goal).
+void set_hag1_open(bool open);
 // The locations given by an actor whose state is also an item (Jamjars' silos
 // and Cheato's rewards, whose check is the item's own bit, ap_splits.inc; then
 // Honey B's rewards, whose count is the extra health), and whether each is checked (the client keeps these

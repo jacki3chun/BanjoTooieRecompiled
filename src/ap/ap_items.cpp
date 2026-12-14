@@ -185,6 +185,11 @@ std::array<std::atomic<bool>, kHoneyBCount> g_honeyb_checked{};
 std::atomic<bool> g_honeyb_managed{false};
 std::atomic<uint32_t> g_health_ups{0};
 
+// HAG-1's fight open: block byte 0x6E bit 3 (the AP patch's item 110).
+constexpr uint32_t kHag1OpenByte = 0x6EU;
+constexpr uint8_t kHag1OpenMask = 1U << 3;
+std::atomic<bool> g_hag1_open{false};
+
 uint32_t honeyb_level() {
     uint32_t level = 0;
     while (level < kHoneyBCount && g_honeyb_checked[level].load(std::memory_order_relaxed)) ++level;
@@ -419,6 +424,13 @@ void clear_received_items() {
     for (auto& c : g_honeyb_checked) c.store(false, std::memory_order_relaxed);
     g_honeyb_managed.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
+    g_hag1_open.store(false, std::memory_order_relaxed);
+}
+
+void set_hag1_open(bool open) {
+    if (open && !g_hag1_open.exchange(true, std::memory_order_relaxed)) {
+        tooie::ap::log_line("HAG-1's fight is open");
+    }
 }
 
 const std::vector<int64_t>& split_locations() {
@@ -465,6 +477,10 @@ void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
         }
     }
     sync_inventory(rdram, block);
+    if (g_hag1_open.load(std::memory_order_relaxed)) {
+        const uint8_t v = static_cast<uint8_t>(rd8(rdram, block + kHag1OpenByte));
+        if ((v & kHag1OpenMask) == 0) wr8(rdram, block + kHag1OpenByte, static_cast<uint8_t>(v | kHag1OpenMask));
+    }
     if (g_honeyb_managed.load(std::memory_order_relaxed)) {
         const uint32_t received = g_health_ups.load(std::memory_order_relaxed);
         const uint32_t target = received > kHoneyBCount ? static_cast<uint32_t>(kHoneyBCount) : received;

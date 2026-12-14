@@ -71,6 +71,7 @@ struct GoalOptions {
     int64_t token_hunt_length = -1;
 };
 GoalOptions g_goal;
+bool g_open_hag1 = true;  // yaml open_hag1
 bool g_goal_sent = false;
 uint32_t g_mumbo_tokens = 0;
 constexpr int64_t kMumboToken = 1230798;
@@ -518,6 +519,20 @@ bool goal_reached() {
     }
 }
 
+// HAG-1's fight opens as the original client's apply_hag1_open decides.
+void check_hag1_open() {
+    bool open = false;
+    switch (g_goal.goal) {
+    case kGoalHag1: open = g_open_hag1 || g_jiggies_received >= 70; break;
+    case kGoalWonderwing: open = g_mumbo_tokens >= 32; break;
+    case kGoalBossHuntAndHag1:
+        open = g_goal.boss_hunt_length > 0 && g_mumbo_tokens >= static_cast<uint64_t>(g_goal.boss_hunt_length);
+        break;
+    default: break;
+    }
+    tooie::ap::set_hag1_open(open);
+}
+
 void check_goal() {
     if (g_goal_sent || !g_items_published || !goal_reached()) {
         return;
@@ -551,6 +566,7 @@ void update_session() {
             g_goal.boss_hunt_length = slot_option("boss_hunt_length", -1);
             g_goal.jinjo_family_rescue_length = slot_option("jinjo_family_rescue_length", -1);
             g_goal.token_hunt_length = slot_option("token_hunt_length", -1);
+            g_open_hag1 = slot_option("open_hag1", 1) != 0;
             tooie::ap::log_line("goal: %s", goal_text().c_str());
             read_world_unlocks();
             {
@@ -595,7 +611,10 @@ void update_session() {
         send_queued_checks();
         update_received_items();
         check_goal();
-        if (g_items_published) check_world_unlocks();
+        if (g_items_published) {
+            check_world_unlocks();
+            check_hag1_open();
+        }
         const auto& splits = tooie::ap::split_locations();
         for (size_t i = 0; i < splits.size(); ++i) {
             if (AP_GetLocationIsChecked(g_ap, splits[i])) tooie::ap::set_split_checked(i, true);
