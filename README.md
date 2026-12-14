@@ -16,8 +16,39 @@ widescreen, high refresh rates, and an in-game settings menu.
 > never downloaded, bundled, or committed here. Nothing in this repository is
 > derived from the ROM's data — it contains code, not game content.
 
+## About this fork
+
+This is a fork of [Vidanox/BanjoTooieRecompiled](https://github.com/Vidanox/BanjoTooieRecompiled)
+that adds [Archipelago](https://archipelago.gg) multiworld support to the port itself: the game
+connects to an Archipelago server directly, with no patched ROM, emulator or separate client. Its
+apworld is a fork of [jjjj12212/Archipelago-BanjoTooie](https://github.com/jjjj12212/Archipelago-BanjoTooie)
+at [jacki3chun/Archipelago-BanjoTooie](https://github.com/jacki3chun/Archipelago-BanjoTooie).
+
+**Status: in development, not playable with Archipelago yet.** The rest of this README describes
+the port as inherited from upstream.
+
+## AI disclosure
+
+The Archipelago support in this fork is made with generative AI. Most of its code and
+documentation is written by Claude, an AI model made by Anthropic, under the maintainer's
+direction, and is tested by playing it. The same applies to our changes in the apworld fork.
+Commits written with AI carry a `Co-Authored-By: Claude` line.
+
+This is an independent project. It is not affiliated with or endorsed by the Banjo: Recompiled,
+N64 Recompiled or Archipelago teams, by the author of the original port, or by the authors of the
+original Banjo-Tooie apworld. Some of those projects don't accept AI-generated contributions (see
+the [`CONTRIBUTING.md` of Banjo: Recompiled](https://github.com/BanjoRecomp/BanjoRecomp/blob/main/CONTRIBUTING.md)),
+and we respect that:
+
+- We don't intend to merge any of our code into the original projects, and we won't open pull
+  requests to them.
+- Please don't report problems with this fork to those teams. Open an issue
+  [here](https://github.com/jacki3chun/BanjoTooieRecompiled/issues) instead.
+
 ## Table of Contents
 
+* [About this fork](#about-this-fork)
+* [AI disclosure](#ai-disclosure)
 * [Status](#status)
 * [System Requirements](#system-requirements)
 * [Dependencies](#dependencies)
