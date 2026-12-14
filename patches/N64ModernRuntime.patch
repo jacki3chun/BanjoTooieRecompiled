@@ -1,3 +1,30 @@
+diff --git a/librecomp/src/pi.cpp b/librecomp/src/pi.cpp
+index 43509ba..7b29062 100644
+--- a/librecomp/src/pi.cpp
++++ b/librecomp/src/pi.cpp
+@@ -240,8 +240,21 @@ void read_save_file() {
+     }
+ }
+ 
++static ultramodern::SaveFileChooser save_file_chooser = nullptr;
++
++void ultramodern::set_save_file_chooser(SaveFileChooser chooser) {
++    save_file_chooser = chooser;
++}
++
+ void ultramodern::init_saving(RDRAM_ARG1) {
+-    set_save_file_path(u8"", recomp::current_game_id());
++    std::u8string subfolder;
++    std::u8string name;
++    if (save_file_chooser != nullptr && save_file_chooser(subfolder, name) && !name.empty()) {
++        set_save_file_path(subfolder, name);
++    }
++    else {
++        set_save_file_path(u8"", recomp::current_game_id());
++    }
+ 
+     save_context.save_buffer.resize(get_save_size(recomp::get_save_type()));
+ 
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
 index 850689d..68f31a2 100644
 --- a/librecomp/src/recomp.cpp
@@ -117,6 +144,22 @@ index 850689d..68f31a2 100644
              }
              return true;
  
+diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
+index 46aea61..6700e93 100644
+--- a/ultramodern/include/ultramodern/ultramodern.hpp
++++ b/ultramodern/include/ultramodern/ultramodern.hpp
+@@ -40,6 +40,11 @@ void init_thread_cleanup();
+ 
+ // Saving
+ void change_save_file(const std::u8string& subfolder, const std::u8string& name);
++// Asked once when the game starts, before the save file is read: returning true
++// with a subfolder and name plays on saves/<subfolder>/<name>.bin instead of the
++// game's own save. It runs on the game thread and may block.
++using SaveFileChooser = bool (*)(std::u8string& subfolder, std::u8string& name);
++void set_save_file_chooser(SaveFileChooser chooser);
+ std::filesystem::path get_save_file_path();
+ 
+ // Thread queues.
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
 index 17d7a47..ae0ca9e 100644
 --- a/ultramodern/src/events.cpp

@@ -8,6 +8,8 @@
 // Received items go to ap_items.cpp, which applies them to the game.
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
@@ -25,6 +27,9 @@
 #include "elements/ui_text_input.h"
 #include "ultramodern/ultramodern.hpp"
 #include "util/file.h"
+
+// Set by the runtime when the program is closing.
+extern std::atomic_bool exited;
 
 namespace {
 
@@ -207,6 +212,61 @@ void stop_session() {
     tooie::ap::clear_received_items();
 }
 
+// Each seed and slot plays on its own save file, saves/archipelago/<seed>_<slot>.bin,
+// so a connection never applies its items to another save. The game asks which
+// file to use once, as it starts and before it reads any save
+// (save_file_chooser): it waits there until the player connects (that seed's
+// file) or plays offline (the game's own file).
+std::mutex g_save_mutex;
+std::condition_variable g_save_cv;
+std::string g_seed_save;      // the connected seed's file name, once connected
+bool g_offline_save = false;  // the player chose to play offline
+bool g_save_chosen = false;   // the game has asked and got its answer
+std::string g_save_in_use;    // its answer ("" for the game's own file)
+
+std::string seed_save_name() {
+    AP_RoomInfo info;
+    if (AP_GetRoomInfo(g_ap, &info) != 0) {
+        return {};
+    }
+    std::string name = info.seed_name + "_" + AP_GetPlayerName(g_ap);
+    for (char& c : name) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        if (!ok) c = '_';
+    }
+    return name;
+}
+
+bool save_file_chooser(std::u8string& subfolder, std::u8string& name) {
+    std::unique_lock<std::mutex> lock(g_save_mutex);
+    while (g_seed_save.empty() && !g_offline_save && !exited.load()) {
+        g_save_cv.wait_for(lock, std::chrono::milliseconds(100));
+    }
+    g_save_chosen = true;
+    g_save_in_use = g_offline_save ? std::string() : g_seed_save;
+    if (g_save_in_use.empty()) {
+        tooie::ap::log_line("using the game's own save file");
+        return false;
+    }
+    subfolder = u8"archipelago";
+    name = std::u8string(g_save_in_use.begin(), g_save_in_use.end());
+    tooie::ap::log_line("using the save file saves/archipelago/%s.bin", g_save_in_use.c_str());
+    return true;
+}
+
+// On connecting: false (and the reason in the log and the menu) when the game
+// already plays another seed's file, or its own.
+bool accept_seed_save() {
+    const std::string name = seed_save_name();
+    std::lock_guard<std::mutex> lock(g_save_mutex);
+    if (g_save_chosen) {
+        return !name.empty() && name == g_save_in_use;
+    }
+    g_seed_save = name;
+    g_save_cv.notify_all();
+    return true;
+}
+
 // A slot data option (the apworld puts them at the top level), or fallback if
 // it's missing.
 int64_t slot_option(const char* key, int64_t fallback) {
@@ -292,6 +352,13 @@ void update_session() {
             g_was_authenticated = true;
             g_phase = Phase::Connected;
             tooie::ap::log_line("connected as %s", AP_GetPlayerName(g_ap));
+            if (!accept_seed_save()) {
+                tooie::ap::log_line("the game is already playing another save file; restart it to play this seed");
+                set_status("The game is already playing another save. Restart it to play this seed.");
+                stop_session();
+                g_phase = Phase::Menu;
+                return;
+            }
             g_options.randomize_jinjos = slot_option("randomize_jinjos", 1) != 0;
             g_options.randomize_bt_moves = slot_option("randomize_bt_moves", 1) != 0;
             g_options.randomize_bk_moves = slot_option("randomize_bk_moves", 0);
@@ -354,6 +421,10 @@ bool ui_ready() {
 
 namespace tooie::ap {
 
+void install() {
+    ultramodern::set_save_file_chooser(save_file_chooser);
+}
+
 void queue_checks(const std::vector<int64_t>& location_ids) {
     if (location_ids.empty()) {
         return;
@@ -395,6 +466,11 @@ void ui_update() {
         stop_session();
         g_phase = Phase::Offline;
         log_line("playing offline");
+        {
+            std::lock_guard<std::mutex> lock(g_save_mutex);
+            g_offline_save = true;
+        }
+        g_save_cv.notify_all();
         break;
     case Request::None:
         break;

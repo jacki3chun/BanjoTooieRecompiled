@@ -19,6 +19,10 @@ void on_frame(uint8_t* rdram, recomp_context* ctx);
 // Called once per rendered frame, on the UI thread (update_gfx in main.cpp).
 void ui_update();
 
+// Called once before the game can start (main.cpp): sets up the choice of save
+// file, which waits for the player to connect or play offline.
+void install();
+
 // Locations the game just checked, for the client to send. Thread-safe.
 void queue_checks(const std::vector<int64_t>& location_ids);
 

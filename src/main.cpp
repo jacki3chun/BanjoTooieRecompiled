@@ -1434,6 +1434,7 @@ int main(int argc, char** argv) {
     register_texture_pack_support();
 
     std::fprintf(stderr, "[tooie] step before start\n"); std::fflush(stderr);
+    tooie::ap::install();
     recomp::start(configuration);
     std::fprintf(stderr, "[tooie] step after start\n"); std::fflush(stderr);
 
