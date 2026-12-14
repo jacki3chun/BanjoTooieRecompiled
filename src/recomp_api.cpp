@@ -1989,6 +1989,9 @@ void pace_log(uint8_t* rdram) {
 namespace tooie::harness {
 void on_frame(uint8_t* rdram, recomp_context* ctx);
 }
+namespace tooie::ap {
+void on_frame(uint8_t* rdram, recomp_context* ctx);
+}
 
 namespace {
 // Where this frame's display list starts (the cursor at func_800A73F4's entry),
@@ -2017,6 +2020,8 @@ extern "C" void tooie_rt64_begin_frame(uint8_t* rdram, recomp_context* ctx) {
     // BT_POKE / BT_WARP / BT_POS (src/test_harness.cpp): once per game frame, on
     // the game thread. A single null check when none of them is set.
     tooie::harness::on_frame(rdram, ctx);
+    // Archipelago checks (src/ap/ap_checks.cpp).
+    tooie::ap::on_frame(rdram, ctx);
     update_repro_player_and_map(rdram);
     g_bt_rt64_map.store(g_frame_repro.map, std::memory_order_relaxed);
     // Runs before the RT64 gate on purpose: pacing is game timing, not metadata.
