@@ -29,11 +29,22 @@ void request_resend_all();
 // Printf-style line to the log, timestamped. Thread-safe.
 void log_line(const char* fmt, ...);
 
+// The slot's options that change how items apply (from the slot data).
+struct SlotOptions {
+    bool randomize_jinjos = true;
+    bool randomize_bt_moves = true;
+    int64_t randomize_bk_moves = 0;  // 0 none, 1 McJiggy special, 2 all
+};
+
 // Items (ap_items.cpp). The client passes every item received so far, in
 // order; from then on the game's collectible totals and the flag-bit items
 // come from them. clear_received_items goes back to the game's own counts.
-void set_received_items(const std::vector<int64_t>& items, bool jinjos_randomized);
+void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options);
 void clear_received_items();
+// The Jamjars silo locations, and whether each is checked (the client keeps
+// these up to date from the server; ap_items.cpp marks one when it's taught).
+const std::vector<int64_t>& silo_locations();
+void set_silo_checked(size_t index, bool checked);
 // Whether the port applies this item yet.
 bool is_applied_item(int64_t id);
 // Sets the flag-bit items in the flag block; once per game frame.

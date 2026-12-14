@@ -472,7 +472,7 @@ text = "tooie_cutscene_ticker(rdram, ctx);"
 [[patches.hook]]
 func = "func_800DA3B8"
 before_vram = 0x800DA3B8
-text = "tooie_flag_write(rdram, ctx);"
+text = "tooie_flag_write(rdram, ctx); if (tooie_ap_flag_write(rdram, ctx)) return;"
 
 # func_80098BA8 is the verified player draw wrapper, so its entry and exit
 # bracket exactly the draws belonging to one player. The identity comes from
@@ -747,3 +747,34 @@ text = "if (tooie_ap_item_count(rdram, ctx)) return;"
 func = "func_800D1338"
 before_vram = 0x800D1338
 text = "if (tooie_ap_jinjo_count(rdram, ctx)) return;"
+
+# Archipelago moves (src/ap/ap_items.cpp). The game's flag read: while a silo
+# runs, a move bit answers whether that silo's location is checked. The flag
+# write above drops the game's writes to moves the server gives, and turns a
+# silo's lesson into its location's check.
+[[patches.hook]]
+func = "func_800DA298"
+before_vram = 0x800DA298
+text = "if (tooie_ap_flag_read(rdram, ctx)) return;"
+
+# chsilo's functions the game calls from outside (none is called from inside
+# the overlay): each runs inside the silo scope the flag read tests.
+[[patches.hook]]
+func = "func_808009E8_chsilo"
+before_vram = 0x808009E8
+text = "if (tooie_ap_silo_begin()) { func_808009E8_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800B80_chsilo"
+before_vram = 0x80800B80
+text = "if (tooie_ap_silo_begin()) { func_80800B80_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+
+[[patches.hook]]
+func = "func_80801080_chsilo"
+before_vram = 0x80801080
+text = "if (tooie_ap_silo_begin()) { func_80801080_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"
+
+[[patches.hook]]
+func = "func_808011C8_chsilo"
+before_vram = 0x808011C8
+text = "if (tooie_ap_silo_begin()) { func_808011C8_chsilo(rdram, ctx); tooie_ap_silo_end(); return; }"

@@ -97,6 +97,15 @@ void tooie_flag_write(uint8_t* rdram, recomp_context* ctx);
 // answered (v0 set) and the function should return at once.
 int tooie_ap_item_count(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx);
+// On entry to func_800DA298 (read a game flag) and func_800DA3B8 (write one):
+// nonzero when Archipelago answered the read (v0 set) or dropped the write,
+// and the function should return at once.
+int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx);
+int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx);
+// Around chsilo's outside entry points: begin is nonzero when it opened the
+// silo scope, which end closes.
+int tooie_ap_silo_begin(void);
+void tooie_ap_silo_end(void);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);
 void tooie_rt64_push_player_root(uint8_t* rdram, recomp_context* ctx);

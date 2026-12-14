@@ -11,13 +11,31 @@
 //
 // Items that are one flag bit (moves, cheats, magic, train switches, world
 // keys, warp pads, silos; ap_items.inc) are set in the flag block each frame.
-// They are only ever set: taking away what the save already has (moves learned
-// the vanilla way, the BK moves when they're randomized) comes with the moves.
+// The progressive moves give the bits of their sequence in order.
 //
-// The client (UI thread) publishes the totals; the hooks and on_frame (game
+// Moves are the server's to give ("managed"): their bits are kept exactly as
+// received, set or cleared, and the game's own writes to them are dropped
+// (func_800DA3B8, every flag write). That takes away moves a save learned the
+// vanilla way, and the BK moves a new game starts with when they're
+// randomized. Managed: the BT moves (silos the seed doesn't randomize hold
+// their own move, so those come from the server too), Roysten's two, Blue Eggs
+// when moves are randomized, and the BK moves per randomize_bk_moves. Not yet:
+// Amaze-O-Gaze, the Dino roar and Breegull Bash, whose locations the port
+// can't see yet; their items are only ever set.
+//
+// Jamjars' silos teach a move by setting its bit, so in the game "taught here"
+// and "have the move" are one flag. The AP patch splits them, and so do we: a
+// silo's write of its move bit is its location's check (and is dropped), and
+// while the silo actor runs (chsilo, bracketed by tooie_ap_silo_begin/end),
+// reading a move bit answers whether that silo's location is checked, so a
+// move received before its silo was visited can still be taught there.
+//
+// The client (UI thread) publishes the items; the hooks and on_frame (game
 // thread) read them.
 
+#include <algorithm>
 #include <array>
+#include <iterator>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -69,6 +87,54 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
+struct Silo {
+    int64_t location;
+    uint8_t byte;
+    uint8_t bit;
+    const char* name;
+};
+
+constexpr Silo kSilos[] = {
+#include "ap_silos.inc"
+};
+constexpr size_t kSiloCount = std::size(kSilos);
+
+// Progressive moves: each one received gives the next item of its sequence
+// (the original client's AP_PROGRESSIVE_SEQUENCE).
+struct Progressive {
+    int64_t id;
+    std::array<int64_t, 5> sequence;  // 0 ends it
+};
+constexpr Progressive kProgressive[] = {
+    {1230828, {1230820, 1230757}},                            // Beak Buster: Bill Drill
+    {1230829, {1230756, 1230759, 1230763, 1230767}},          // eggs: fire, grenade, ice, clockwork
+    {1230830, {1230826, 1230821, 1230768, 1230773}},          // shoes
+    {1230831, {1230810, 1230778, 1230777}},                   // swimming: dive, air, faster
+    {1230832, {1230824, 1230800}},                            // bash: rat-a-tat, Breegull Bash
+    {1230782, {1230811, 1230827, 1230760}},                   // flight
+    {1230783, {1230813, 1230755}},                            // egg aim
+    {1230784, {1230810, 1230766, 1230765, 1230778, 1230777}}, // adv. water training
+    {1230785, {1230813, 1230779, 1230755, 1230754}},          // adv. egg aiming
+};
+
+// Moves whose bits are the server's (see the top of the file).
+constexpr int64_t kManagedBtMoves[] = {
+    1230753, 1230754, 1230755, 1230756, 1230757, 1230758, 1230759, 1230760, 1230761,
+    1230762, 1230763, 1230764, 1230765, 1230766, 1230767, 1230768, 1230769, 1230770,
+    1230771, 1230772, 1230773, 1230774, 1230775, 1230776,  // the 24 silo moves
+    1230777, 1230778,                                      // Roysten: faster swimming, double air
+};
+constexpr int64_t kBlueEggs = 1230823;
+constexpr int64_t kTalonTrot = 1230815;
+constexpr int64_t kTallJump = 1230816;
+constexpr int64_t kBkMoves[] = {
+    1230810, 1230811, 1230812, 1230813, 1230814, 1230815, 1230816, 1230817, 1230818,
+    1230819, 1230820, 1230821, 1230822, 1230824, 1230825, 1230826, 1230827,
+};
+// randomize_bk_moves
+constexpr int64_t kBkNone = 0;
+constexpr int64_t kBkMcJiggySpecial = 1;
+
 // Published by the client, read on the game thread.
 std::atomic<bool> g_active{false};
 std::atomic<bool> g_jinjos_randomized{true};
@@ -79,8 +145,18 @@ std::atomic<uint32_t> g_doubloons{0};
 std::atomic<uint32_t> g_notes{0};
 std::array<std::atomic<uint32_t>, 9> g_jinjos{};
 
+constexpr uint32_t kFlagCount = kFlagBlockSize * 8U;
+// Bits are numbered byte * 8 + bit; the game numbers flags in this block from
+// 0x28 more (func_800DA298 reads flags 0x29-0x5A4 here as flag - 0x28).
+constexpr int32_t kFirstBlockFlag = 0x28;
+
 std::mutex g_bits_mutex;
-std::vector<uint16_t> g_bits;  // flag numbers (byte * 8 + bit) to keep set
+std::vector<uint16_t> g_set_bits;    // received: keep set
+std::vector<uint16_t> g_clear_bits;  // managed and not received: keep clear
+std::array<bool, kFlagCount> g_managed{};
+
+std::array<std::atomic<bool>, kSiloCount> g_silo_checked{};
+bool g_in_silo = false;  // game thread only
 
 uint32_t rd8(uint8_t* rdram, uint32_t a) {
     return static_cast<uint8_t>(MEM_BU(0, static_cast<gpr>(static_cast<int32_t>(a))));
@@ -129,15 +205,41 @@ namespace tooie::ap {
 bool is_applied_item(int64_t id) {
     return id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
            id == kTrebleClef || id == kNotes || id == kBassClef ||
-           (id >= kFirstJinjo && id < kFirstJinjo + 9) || bit_items_by_id().count(id) != 0;
+           (id >= kFirstJinjo && id < kFirstJinjo + 9) || bit_items_by_id().count(id) != 0 ||
+           std::any_of(std::begin(kProgressive), std::end(kProgressive),
+                       [id](const Progressive& p) { return p.id == id; });
 }
 
-void set_received_items(const std::vector<int64_t>& items, bool jinjos_randomized) {
+void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options) {
+    const bool jinjos_randomized = options.randomize_jinjos;
     uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0;
     std::array<uint32_t, 9> jinjos{};
     std::vector<uint16_t> bits;
     const auto& by_id = bit_items_by_id();
+    auto bit_of = [&](int64_t id) -> int {
+        auto it = by_id.find(id);
+        return it == by_id.end() ? -1 : it->second->byte * 8 + it->second->bit;
+    };
+
+    // Progressive items become the items of their sequence.
+    std::vector<int64_t> expanded;
+    std::unordered_map<int64_t, size_t> progressive_seen;
     for (int64_t id : items) {
+        const Progressive* prog = nullptr;
+        for (const Progressive& p : kProgressive) {
+            if (p.id == id) prog = &p;
+        }
+        if (prog == nullptr) {
+            expanded.push_back(id);
+            continue;
+        }
+        const size_t n = progressive_seen[id]++;
+        if (n < prog->sequence.size() && prog->sequence[n] != 0) {
+            expanded.push_back(prog->sequence[n]);
+        }
+    }
+
+    for (int64_t id : expanded) {
         if (id == kJiggy) ++jiggies;
         else if (id == kHoneycomb) ++honeycombs;
         else if (id == kCheatoPage) ++pages;
@@ -156,9 +258,30 @@ void set_received_items(const std::vector<int64_t>& items, bool jinjos_randomize
     g_doubloons.store(doubloons, std::memory_order_relaxed);
     g_notes.store(notes, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
+    // Managed moves not received are kept clear.
+    std::array<bool, kFlagCount> managed{};
+    auto manage = [&](int64_t id) {
+        if (int b = bit_of(id); b >= 0) managed[static_cast<size_t>(b)] = true;
+    };
+    for (int64_t id : kManagedBtMoves) manage(id);
+    if (options.randomize_bt_moves || options.randomize_bk_moves != kBkNone) manage(kBlueEggs);
+    if (options.randomize_bk_moves != kBkNone) {
+        for (int64_t id : kBkMoves) {
+            if (options.randomize_bk_moves == kBkMcJiggySpecial && (id == kTalonTrot || id == kTallJump)) continue;
+            manage(id);
+        }
+    }
+    std::array<bool, kFlagCount> have{};
+    for (uint16_t b : bits) have[b] = true;
+    std::vector<uint16_t> clear;
+    for (uint32_t b = 0; b < kFlagCount; ++b) {
+        if (managed[b] && !have[b]) clear.push_back(static_cast<uint16_t>(b));
+    }
     {
         std::lock_guard<std::mutex> lock(g_bits_mutex);
-        g_bits = std::move(bits);
+        g_set_bits = std::move(bits);
+        g_clear_bits = std::move(clear);
+        g_managed = managed;
     }
     g_jinjos_randomized.store(jinjos_randomized, std::memory_order_relaxed);
     g_active.store(true, std::memory_order_release);
@@ -173,7 +296,23 @@ void set_received_items(const std::vector<int64_t>& items, bool jinjos_randomize
 void clear_received_items() {
     g_active.store(false, std::memory_order_release);
     std::lock_guard<std::mutex> lock(g_bits_mutex);
-    g_bits.clear();
+    g_set_bits.clear();
+    g_clear_bits.clear();
+    g_managed = {};
+    for (auto& c : g_silo_checked) c.store(false, std::memory_order_relaxed);
+}
+
+const std::vector<int64_t>& silo_locations() {
+    static const std::vector<int64_t> ids = [] {
+        std::vector<int64_t> v;
+        for (const Silo& s : kSilos) v.push_back(s.location);
+        return v;
+    }();
+    return ids;
+}
+
+void set_silo_checked(size_t index, bool checked) {
+    if (index < kSiloCount) g_silo_checked[index].store(checked, std::memory_order_relaxed);
 }
 
 void apply_item_flags(uint8_t* rdram) {
@@ -184,13 +323,24 @@ void apply_item_flags(uint8_t* rdram) {
     if ((block >> 24) != 0x80U || block + kFlagBlockSize > kRdramLimit) {
         return;
     }
+    if (rd8(rdram, kSaveSlot) >= 3) {
+        return;  // no file loaded
+    }
     std::lock_guard<std::mutex> lock(g_bits_mutex);
-    for (uint16_t flag : g_bits) {
+    for (uint16_t flag : g_set_bits) {
         const uint32_t a = block + flag / 8U;
         const uint8_t mask = static_cast<uint8_t>(1U << (flag % 8U));
         const uint8_t v = static_cast<uint8_t>(rd8(rdram, a));
         if ((v & mask) == 0) {
             wr8(rdram, a, static_cast<uint8_t>(v | mask));
+        }
+    }
+    for (uint16_t flag : g_clear_bits) {
+        const uint32_t a = block + flag / 8U;
+        const uint8_t mask = static_cast<uint8_t>(1U << (flag % 8U));
+        const uint8_t v = static_cast<uint8_t>(rd8(rdram, a));
+        if ((v & mask) != 0) {
+            wr8(rdram, a, static_cast<uint8_t>(v & ~mask));
         }
     }
 }
@@ -229,4 +379,59 @@ extern "C" int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx) {
     ctx->r2 = g_jinjos[family].load(std::memory_order_relaxed);
     log_answer("family", family, static_cast<uint32_t>(ctx->r2));
     return 1;
+}
+
+// chsilo's functions the game calls from outside, on entry: nonzero when this
+// call opened the silo scope (the hook then runs the function and closes it).
+extern "C" int tooie_ap_silo_begin(void) {
+    if (g_in_silo) return 0;
+    g_in_silo = true;
+    return 1;
+}
+
+extern "C" void tooie_ap_silo_end(void) {
+    g_in_silo = false;
+}
+
+namespace {
+// The silo whose move is this block bit, or -1.
+int silo_of_bit(int32_t bit) {
+    for (size_t i = 0; i < kSiloCount; ++i) {
+        if (kSilos[i].byte * 8 + kSilos[i].bit == bit) return static_cast<int>(i);
+    }
+    return -1;
+}
+int32_t block_bit_of_flag(int32_t flag) {
+    const int32_t b = flag - kFirstBlockFlag;
+    return b >= 0 && b < static_cast<int32_t>(kFlagCount) ? b : -1;
+}
+} // namespace
+
+// func_800DA298 (read a game flag), on entry: a0 = flag.
+extern "C" int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx) {
+    (void)rdram;
+    if (!g_in_silo || !g_active.load(std::memory_order_acquire)) return 0;
+    const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
+    const int silo = bit < 0 ? -1 : silo_of_bit(bit);
+    if (silo < 0) return 0;
+    ctx->r2 = g_silo_checked[static_cast<size_t>(silo)].load(std::memory_order_relaxed) ? 1 : 0;
+    return 1;
+}
+
+// func_800DA3B8 (write a game flag), on entry: a0 = flag, a1 = value.
+extern "C" int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx) {
+    (void)rdram;
+    if (!g_active.load(std::memory_order_acquire)) return 0;
+    const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
+    if (bit < 0) return 0;
+    if (const int silo = silo_of_bit(bit); silo >= 0 && static_cast<uint32_t>(ctx->r5) != 0) {
+        const Silo& s = kSilos[static_cast<size_t>(silo)];
+        if (!g_silo_checked[static_cast<size_t>(silo)].exchange(true)) {
+            tooie::ap::log_line("check: %s [SILO] (location %lld, taught)", s.name, static_cast<long long>(s.location));
+        }
+        tooie::ap::queue_checks({s.location});
+        return 1;
+    }
+    std::lock_guard<std::mutex> lock(g_bits_mutex);
+    return g_managed[static_cast<size_t>(bit)] ? 1 : 0;  // the server's to give
 }

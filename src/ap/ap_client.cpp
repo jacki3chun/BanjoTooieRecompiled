@@ -46,7 +46,7 @@ AP_State* g_ap = nullptr;
 bool g_was_authenticated = false;
 size_t g_items_seen = 0;
 bool g_items_published = false;
-bool g_jinjos_randomized = true;
+tooie::ap::SlotOptions g_options;
 
 // Checks from the game thread.
 std::mutex g_queue_mutex;
@@ -280,7 +280,7 @@ void update_received_items() {
     for (size_t i = 0; i < count; ++i) {
         items.push_back(AP_GetAllReceivedItem(g_ap, i));
     }
-    tooie::ap::set_received_items(items, g_jinjos_randomized);
+    tooie::ap::set_received_items(items, g_options);
     g_items_published = true;
 }
 
@@ -292,7 +292,13 @@ void update_session() {
             g_was_authenticated = true;
             g_phase = Phase::Connected;
             tooie::ap::log_line("connected as %s", AP_GetPlayerName(g_ap));
-            g_jinjos_randomized = slot_option("randomize_jinjos", 1) != 0;
+            g_options.randomize_jinjos = slot_option("randomize_jinjos", 1) != 0;
+            g_options.randomize_bt_moves = slot_option("randomize_bt_moves", 1) != 0;
+            g_options.randomize_bk_moves = slot_option("randomize_bk_moves", 0);
+            tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld",
+                                g_options.randomize_jinjos, g_options.randomize_bt_moves,
+                                static_cast<long long>(g_options.randomize_bk_moves));
+            g_items_published = false;
             set_status("Connected");
             set_menu_shown(false);
             // Everything already set in the save goes up too.
@@ -322,6 +328,10 @@ void update_session() {
     if (g_ap != nullptr && g_was_authenticated) {
         send_queued_checks();
         update_received_items();
+        const auto& silos = tooie::ap::silo_locations();
+        for (size_t i = 0; i < silos.size(); ++i) {
+            if (AP_GetLocationIsChecked(g_ap, silos[i])) tooie::ap::set_silo_checked(i, true);
+        }
     }
 }
 
