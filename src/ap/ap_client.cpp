@@ -8,6 +8,7 @@
 // Received items go to ap_items.cpp, which applies them to the game.
 
 #include <atomic>
+#include <cstdlib>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,7 @@
 #include "Archipelago.h"
 #include "ap.h"
 #include "recompui/recompui.h"
+#include "recompui/config.h"
 #include "elements/ui_label.h"
 #include "elements/ui_text_input.h"
 #include "ultramodern/ultramodern.hpp"
@@ -215,14 +217,18 @@ int64_t slot_option(const char* key, int64_t fallback) {
     }
 }
 
-void start_session() {
+void start_session(const ConnectInfo* given = nullptr) {
     ConnectInfo info;
-    with_menu_open([&] {
-        info.server = g_server_input->get_text();
-        info.slot = g_slot_input->get_text();
-        info.password = g_password_input->get_text();
-    });
-    save_connect_info(info);
+    if (given != nullptr) {
+        info = *given;
+    } else {
+        with_menu_open([&] {
+            info.server = g_server_input->get_text();
+            info.slot = g_slot_input->get_text();
+            info.password = g_password_input->get_text();
+        });
+        save_connect_info(info);
+    }
     stop_session();
 
     tooie::ap::log_line("connecting to %s as %s", info.server.c_str(), info.slot.c_str());
@@ -248,15 +254,20 @@ void send_queued_checks() {
 
 // Logs the items received since last time and hands the whole list to
 // ap_items.cpp (the totals are counted from all of them, so a reconnect that
-// resends the list changes nothing).
+// resends the list changes nothing). The list is APCpp's full one: its
+// received_items leaves out the slot's own items found in its own world, and
+// those count here like any other (a vanilla pickup only counts through them).
 void update_received_items() {
-    const size_t count = AP_GetReceivedItemsSize(g_ap);
+    const size_t count = AP_GetAllReceivedItemsSize(g_ap);
     if (count == g_items_seen && g_items_published) {
         return;
     }
+    if (count < g_items_seen) {
+        g_items_seen = 0;  // the server resent the list from the start
+    }
     for (; g_items_seen < count; ++g_items_seen) {
-        const int64_t item = AP_GetReceivedItem(g_ap, g_items_seen);
-        const int64_t sender = AP_GetSendingPlayer(g_ap, g_items_seen);
+        const int64_t item = AP_GetAllReceivedItem(g_ap, g_items_seen);
+        const int64_t sender = AP_GetAllReceivedItemPlayer(g_ap, g_items_seen);
         // (AP_GetItemName is declared by APCpp but not defined.)
         const char* name = AP_GetItemNameFromID(g_ap, item);
         const char* from = AP_GetPlayerFromSlot(g_ap, sender);
@@ -267,7 +278,7 @@ void update_received_items() {
     std::vector<int64_t> items;
     items.reserve(count);
     for (size_t i = 0; i < count; ++i) {
-        items.push_back(AP_GetReceivedItem(g_ap, i));
+        items.push_back(AP_GetAllReceivedItem(g_ap, i));
     }
     tooie::ap::set_received_items(items, g_jinjos_randomized);
     g_items_published = true;
@@ -314,6 +325,21 @@ void update_session() {
     }
 }
 
+// The UI is set up on the render thread after the game may already count as
+// started (--game skips the launcher); the config modal is the last thing it
+// creates, and asking for it throws until then.
+bool ui_ready() {
+    static bool ready = false;
+    if (!ready) {
+        try {
+            ready = recompui::config::get_config_context_id() != recompui::ContextId::null();
+        } catch (...) {
+            ready = false;
+        }
+    }
+    return ready;
+}
+
 } // namespace
 
 namespace tooie::ap {
@@ -328,11 +354,27 @@ void queue_checks(const std::vector<int64_t>& location_ids) {
 
 void ui_update() {
     // Contexts shown over the launcher hide it, so wait for the game.
-    if (!ultramodern::is_game_started()) {
+    if (!ultramodern::is_game_started() || !ui_ready()) {
         return;
     }
     if (g_menu == recompui::ContextId::null()) {
         create_menu();
+        // BT_AP_CONNECT=server;slot[;password] connects at once, and
+        // BT_AP_CONNECT=offline plays offline: for unattended test runs.
+        if (const char* env = std::getenv("BT_AP_CONNECT"); env != nullptr && *env != '\0') {
+            const std::string value = env;
+            if (value == "offline") {
+                g_request.store(Request::Offline);
+            } else {
+                ConnectInfo info;
+                const size_t a = value.find(';');
+                const size_t b = a == std::string::npos ? a : value.find(';', a + 1);
+                info.server = value.substr(0, a);
+                info.slot = a == std::string::npos ? "" : value.substr(a + 1, b == std::string::npos ? b : b - a - 1);
+                info.password = b == std::string::npos ? "" : value.substr(b + 1);
+                start_session(&info);
+            }
+        }
     }
 
     switch (g_request.exchange(Request::None)) {
@@ -350,7 +392,12 @@ void ui_update() {
 
     set_menu_shown(g_phase == Phase::Menu || g_phase == Phase::Connecting);
     if (g_ap != nullptr) {
-        update_session();
+        try {
+            update_session();
+        } catch (const std::exception& e) {
+            log_line("error in the session update: %s", e.what());
+            throw;
+        }
     } else if (g_phase == Phase::Offline) {
         // Offline, checks are only logged.
         std::lock_guard<std::mutex> lock(g_queue_mutex);

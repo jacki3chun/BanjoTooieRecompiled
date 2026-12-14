@@ -20,6 +20,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -97,6 +99,23 @@ const std::unordered_map<int64_t, const BitItem*>& bit_items_by_id() {
         return m;
     }();
     return map;
+}
+
+// BT_APITEMS=log logs each total the hooks answer, when it changes.
+void log_answer(const char* what, uint32_t index, uint32_t value) {
+    static const bool enabled = [] {
+        const char* v = std::getenv("BT_APITEMS");
+        return v != nullptr && std::strcmp(v, "log") == 0;
+    }();
+    if (!enabled) return;
+    static std::mutex mutex;
+    static std::unordered_map<uint32_t, uint32_t> last;
+    std::lock_guard<std::mutex> lock(mutex);
+    const uint32_t key = (what[0] == 'f' ? 0x100U : 0U) | index;
+    auto it = last.find(key);
+    if (it != last.end() && it->second == value) return;
+    last[key] = value;
+    tooie::ap::log_line("answered %s %u: %u", what, index, value);
 }
 
 bool answering(uint8_t* rdram) {
@@ -196,6 +215,7 @@ extern "C" int tooie_ap_item_count(uint8_t* rdram, recomp_context* ctx) {
     case kKindDoubloons: value = g_doubloons.load(std::memory_order_relaxed); break;
     default: return 0;  // the rest still counts the game's own flags
     }
+    log_answer("kind", static_cast<uint32_t>(ctx->r4), value);
     ctx->r2 = value;
     return 1;
 }
@@ -207,5 +227,6 @@ extern "C" int tooie_ap_jinjo_count(uint8_t* rdram, recomp_context* ctx) {
         return 0;
     }
     ctx->r2 = g_jinjos[family].load(std::memory_order_relaxed);
+    log_answer("family", family, static_cast<uint32_t>(ctx->r2));
     return 1;
 }
