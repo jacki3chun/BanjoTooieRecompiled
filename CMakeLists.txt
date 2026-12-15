@@ -120,6 +120,7 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/src/ap/ap_client.cpp
     ${CMAKE_SOURCE_DIR}/src/ap/ap_items.cpp
     ${CMAKE_SOURCE_DIR}/src/ap/ap_log.cpp
+    ${CMAKE_SOURCE_DIR}/src/ap/ap_tracker.cpp
     ${CMAKE_SOURCE_DIR}/rsp/n_aspMain.cpp
     # Banjo-Tooie is a CIC-NUS-6105 cartridge: the PIF challenge/response
     # protection is checked at runtime, so the SI DMA path needs the same
@@ -220,7 +221,7 @@ if (WIN32)
     )
 
     # Opt-in Breegull REC notice is a non-activating native Win32 overlay.
-    target_link_libraries(BanjoTooieRecompiled PRIVATE SDL2 Winmm.lib user32.lib gdi32.lib)
+    target_link_libraries(BanjoTooieRecompiled PRIVATE SDL2 Winmm.lib user32.lib gdi32.lib shell32.lib shlwapi.lib)
 
     # Executable icon. Compiled into the PE's resource section, which is what
     # Explorer, the taskbar and the window's title bar read; no runtime code is

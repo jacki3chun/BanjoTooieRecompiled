@@ -45,6 +45,9 @@ void show_message(const std::string& text);
 // A signpost was read (its location id): shows its hint, if the seed gave it
 // one. Any thread.
 void signpost_read(int64_t location);
+// Opens assets/tooie_tracker.html (next to the exe) in the default browser,
+// connected to this server and slot.
+void open_tracker_page(const std::string& server, const std::string& slot, const std::string& password);
 
 // The slot's options that change how items apply (from the slot data).
 struct SlotOptions {

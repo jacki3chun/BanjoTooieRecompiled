@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banjo-Tooie Archipelago Tracker</title>
+<style>
+  :root {
+    --bg: #17151f; --panel: #221f2e; --cell: #2d2a3a; --line: #3a3650;
+    --text: #ecebf3; --dim: #8a879c; --done: #2f9e4f; --open: #d9731a; --head: #5a4690;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; flex: 1; }
+  #status { font-size: 13px; color: var(--dim); }
+  #status.ok { color: #6fd38e; } #status.err { color: #ff7a7a; }
+  main { padding: 16px 18px; display: grid; gap: 16px; max-width: 1240px; }
+  section { background: var(--panel); border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 6px 10px; border-radius: 6px; background: var(--cell); color: var(--dim); }
+  .chip.done { background: var(--done); color: #fff; } .chip.open { background: var(--open); color: #fff; }
+  .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  .total { background: var(--head); border-radius: 8px; padding: 10px; text-align: center; }
+  .total b { display: block; font-size: 22px; } .total small { color: #d6d0ee; }
+  table { width: 100%; border-collapse: separate; border-spacing: 3px; }
+  th, td { padding: 6px 8px; border-radius: 5px; text-align: center; white-space: nowrap; }
+  th { background: var(--head); font-weight: 600; }
+  td { background: var(--cell); color: var(--dim); }
+  td.world { text-align: left; }
+  td.open { background: var(--open); color: #fff; }
+  td.done { background: var(--done); color: #fff; }
+  td.some { color: var(--text); }
+  tr.total-row td { font-weight: 600; color: var(--text); }
+  form { display: grid; gap: 8px; max-width: 360px; }
+  input, button { font: inherit; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--cell); color: var(--text); }
+  button { background: var(--head); cursor: pointer; }
+  .hidden { display: none !important; }
+  #obs { padding: 6px 10px; font-size: 13px; }
+  /* Compact view, for OBS browser sources: transparent, no header, narrow. */
+  body.compact { background: transparent; font-size: 13px; text-shadow: 0 1px 2px #000; }
+  body.compact header, body.compact .full-only { display: none; }
+  body.compact main { padding: 6px; gap: 6px; max-width: 440px; }
+  body.compact section { background: rgba(23, 21, 31, .82); padding: 8px 10px; border-radius: 8px; }
+  body.compact h2 { display: none; }
+  body.compact .totals { gap: 5px; grid-template-columns: repeat(4, 1fr); }
+  body.compact .total { padding: 5px 4px; }
+  body.compact .total b { font-size: 17px; }
+  body.compact .total small { font-size: 11px; }
+  body.compact th, body.compact td { padding: 3px 6px; }
+  body.compact #tracker { gap: 6px !important; }
+  body.compact .chips { gap: 4px; }
+  body.compact .chip { padding: 2px 6px; font-size: 11.5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Banjo-Tooie Tracker <span id="who"></span></h1>
+  <button id="obs" class="hidden" title="Copies a link to the compact view, for an OBS browser source">Copy OBS link</button>
+  <span id="status">Not connected</span>
+</header>
+<main>
+  <section id="connect" class="hidden">
+    <h2>Connect</h2>
+    <form id="form">
+      <input name="server" placeholder="Server (archipelago.gg:38281)" required>
+      <input name="slot" placeholder="Slot name" required>
+      <input name="password" placeholder="Password (optional)" type="password">
+      <button>Connect</button>
+    </form>
+  </section>
+  <div id="tracker" class="hidden" style="display:grid;gap:16px">
+    <section><h2>Goal</h2><div class="chips" id="goal"></div></section>
+    <section><h2>Received</h2><div class="totals" id="totals"></div></section>
+    <section><h2>Checks by world</h2><table id="table"></table></section>
+    <section class="full-only"><h2>Worlds (Jiggies to open, in order)</h2><div class="chips" id="worlds"></div></section>
+    <section><h2>Jamjars' moves</h2><div class="chips" id="moves"></div></section>
+    <section class="full-only" id="bk-section"><h2>Banjo-Kazooie moves</h2><div class="chips" id="bkmoves"></div></section>
+    <section class="full-only"><h2>Magic</h2><div class="chips" id="magic"></div></section>
+    <section class="full-only" id="travel-section"><h2>Silos, stations and keys</h2><div class="chips" id="travel"></div></section>
+  </div>
+</main>
+<script>
+"use strict";
+const GAME = "Banjo-Tooie";
+const WORLDS = [["IoH", "Isle O' Hags"], ["MT", "Mayahem Temple"], ["GGM", "Glitter Gulch Mine"], ["WW", "Witchyworld"],
+  ["JRL", "Jolly Roger's Lagoon"], ["TDL", "Terrydactyland"], ["GI", "Grunty Industries"], ["HFP", "Hailfire Peaks"],
+  ["CCL", "Cloud Cuckooland"], ["CK", "Cauldron Keep"]];
+// Columns of the table: a location's kind (its group in the apworld) goes in one of them.
+const COLUMNS = [["Jiggies", ["Jiggy"]], ["Jinjos", ["Jinjo"]], ["Notes", ["Note", "Treble Clef"]], ["Pages", ["Cheato Page"]],
+  ["Honeycombs", ["Honeycomb"]], ["Glowbos", ["Glowbo"]], ["Doubloons", ["Doubloon"]], ["Relics", ["Green Relic"]],
+  ["Moves", ["Jamjars Silo"]], ["Nests", ["Nest"]], ["Signposts", ["Signpost"]], ["Other", null], ["All", null]];
+const COMPACT_COLUMNS = ["Jiggies", "Notes", "Jinjos", "Pages", "All"];
+const ITEM = { jiggy: 1230515, treble: 1230516, bass: 1230781, notes5: 1230797, jinjoFirst: 1230501, jinjoLast: 1230509,
+  honeycomb: 1230512, page: 1230513, doubloon: 1230514, token: 1230798, relic: 1230923, health: 1230916 };
+const RANGES = {
+  moves: [[1230753, 1230780], [1230782, 1230785]],
+  bkmoves: [[1230810, 1230834]],
+  magic: [[1230174, 1230182], [1230855, 1230863]],
+  travel: [[1230870, 1230876], [1230790, 1230796], [1230799, 1230799], [1230922, 1230922]],
+};
+// Progressive items only show once received (the seed may not use them).
+const PROGRESSIVE = new Set([1230782, 1230783, 1230784, 1230785, 1230828, 1230829, 1230830, 1230831, 1230832]);
+const NOT_MOVES = new Set([1230833, 1230834]);  // Tip Trap and Big-O Pants (filler) sit in the BK move range
+const GOALS = { 0: "hag1", 1: "minigame_hunt_length", 2: "boss_hunt_length", 3: "jinjo_family_rescue_length",
+  4: "wonderwing", 5: "token_hunt_length", 6: "boss_hunt_length" };
+const GOAL_STATUS = 30;
+
+// BEGIN GENERATED: location kinds (tools/make_tracker_data.py from the apworld's Locations.py)
+const KINDS = {
+  "Cheato Page": [1230728,1230729,1230730,1230731,1230732,1230733,1230734,1230735,1230736,1230737,1230738,1230739,1230740,1230741,1230742,1230743,1230744,1230745,1230746,1230747,1230748,1230749,1230750,1230751,1230752],
+  "Chuffy": [1230796],
+  "Doubloon": [1230521,1230522,1230523,1230524,1230525,1230526,1230527,1230528,1230529,1230530,1230531,1230532,1230533,1230534,1230535,1230536,1230537,1230538,1230539,1230540,1230541,1230542,1230543,1230544,1230545,1230546,1230547,1230548,1230549,1230550],
+  "Glowbo": [1230046,1230686,1230687,1230688,1230689,1230690,1230691,1230692,1230693,1230694,1230695,1230696,1230697,1230698,1230699,1230700,1230701,1230702],
+  "Green Relic": [1231614,1231615,1231616,1231617,1231618,1231619,1231620,1231621,1231622,1231623,1231624,1231625,1231626,1231627,1231628,1231629,1231630,1231631,1231632,1231633,1231634,1231635,1231636,1231637,1231638],
+  "Honeycomb": [1230703,1230704,1230705,1230706,1230707,1230708,1230709,1230710,1230711,1230712,1230713,1230714,1230715,1230716,1230717,1230718,1230719,1230720,1230721,1230722,1230723,1230724,1230725,1230726,1230727],
+  "Jamjars Silo": [1230753,1230754,1230755,1230756,1230757,1230758,1230759,1230760,1230761,1230762,1230763,1230764,1230765,1230766,1230767,1230768,1230769,1230770,1230771,1230772,1230773,1230774,1230775,1230776],
+  "Jiggy": [1230596,1230597,1230598,1230599,1230600,1230601,1230602,1230603,1230604,1230605,1230606,1230607,1230608,1230609,1230610,1230611,1230612,1230613,1230614,1230615,1230616,1230617,1230618,1230619,1230620,1230621,1230622,1230623,1230624,1230625,1230626,1230627,1230628,1230629,1230630,1230631,1230632,1230633,1230634,1230635,1230636,1230637,1230638,1230639,1230640,1230641,1230642,1230643,1230644,1230645,1230646,1230647,1230648,1230649,1230650,1230651,1230652,1230653,1230654,1230655,1230656,1230657,1230658,1230659,1230660,1230661,1230662,1230663,1230664,1230665,1230666,1230667,1230668,1230669,1230670,1230671,1230672,1230673,1230674,1230675,1230685],
+  "Jinjo": [1230551,1230552,1230553,1230554,1230555,1230556,1230557,1230558,1230559,1230560,1230561,1230562,1230563,1230564,1230565,1230566,1230567,1230568,1230569,1230570,1230571,1230572,1230573,1230574,1230575,1230576,1230577,1230578,1230579,1230580,1230581,1230582,1230583,1230584,1230585,1230586,1230587,1230588,1230589,1230590,1230591,1230592,1230593,1230594,1230595],
+  "Nest": [1231010,1231011,1231012,1231013,1231014,1231015,1231016,1231017,1231018,1231019,1231020,1231021,1231022,1231023,1231024,1231025,1231026,1231027,1231028,1231029,1231030,1231031,1231032,1231033,1231034,1231035,1231036,1231037,1231038,1231039,1231040,1231041,1231042,1231043,1231044,1231045,1231046,1231047,1231048,1231049,1231050,1231051,1231052,1231053,1231054,1231055,1231056,1231057,1231058,1231059,1231060,1231061,1231062,1231063,1231064,1231065,1231066,1231067,1231068,1231069,1231070,1231071,1231072,1231073,1231074,1231075,1231076,1231077,1231078,1231079,1231080,1231081,1231082,1231083,1231084,1231085,1231086,1231087,1231088,1231089,1231090,1231091,1231092,1231093,1231094,1231095,1231096,1231097,1231098,1231099,1231100,1231101,1231102,1231103,1231104,1231105,1231106,1231107,1231108,1231109,1231110,1231111,1231112,1231113,1231114,1231115,1231116,1231117,1231118,1231119,1231120,1231121,1231122,1231123,1231124,1231125,1231126,1231127,1231128,1231129,1231130,1231131,1231132,1231133,1231134,1231135,1231136,1231137,1231138,1231139,1231140,1231141,1231142,1231143,1231144,1231145,1231146,1231147,1231148,1231149,1231150,1231151,1231152,1231153,1231154,1231155,1231156,1231157,1231158,1231159,1231160,1231161,1231162,1231163,1231164,1231165,1231166,1231167,1231168,1231169,1231170,1231171,1231172,1231173,1231174,1231175,1231176,1231177,1231178,1231179,1231180,1231181,1231182,1231183,1231184,1231185,1231186,1231187,1231188,1231189,1231190,1231191,1231192,1231193,1231194,1231195,1231196,1231197,1231198,1231199,1231200,1231201,1231202,1231203,1231204,1231205,1231206,1231207,1231208,1231209,1231210,1231211,1231212,1231213,1231214,1231215,1231216,1231217,1231218,1231219,1231220,1231221,1231222,1231223,1231224,1231225,1231226,1231227,1231228,1231229,1231230,1231231,1231232,1231233,1231234,1231235,1231236,1231237,1231238,1231239,1231240,1231241,1231242,1231243,1231244,1231245,1231246,1231247,1231248,1231249,1231250,1231251,1231252,1231253,1231254,1231255,1231256,1231257,1231258,1231259,1231260,1231261,1231262,1231263,1231264,1231265,1231266,1231267,1231268,1231269,1231270,1231271,1231272,1231273,1231274,1231275,1231276,1231277,1231278,1231279,1231280,1231281,1231282,1231283,1231284,1231285,1231286,1231287,1231288,1231289,1231290,1231291,1231292,1231293,1231294,1231295,1231296,1231297,1231298,1231299,1231300,1231301,1231302,1231303,1231304,1231305,1231306,1231307,1231308,1231309,1231310,1231311,1231312,1231313,1231314,1231315,1231316,1231317,1231318,1231319,1231320,1231321,1231322,1231323,1231324,1231325,1231326,1231327,1231328,1231329,1231330,1231331,1231332,1231333,1231334,1231335,1231336,1231337,1231338,1231339,1231340,1231341,1231342,1231343,1231344,1231345,1231346,1231347,1231348,1231349,1231350,1231351,1231352,1231353,1231354,1231355,1231356,1231357,1231358,1231359,1231360,1231361,1231362,1231363,1231364,1231365,1231366,1231367,1231368,1231369,1231370,1231371,1231372,1231373,1231374,1231375,1231376,1231377,1231378,1231379,1231380,1231381,1231382,1231383,1231384,1231385,1231386,1231387,1231388,1231389,1231390,1231391,1231392,1231393,1231394,1231395,1231396,1231397,1231398,1231399,1231400,1231401,1231402,1231403,1231404,1231405,1231406,1231407,1231408,1231409,1231410,1231411,1231412,1231413,1231414,1231415,1231416,1231417,1231418,1231419,1231420,1231421,1231422,1231423,1231424,1231425,1231426,1231427,1231428,1231429,1231430,1231431,1231432,1231433,1231434,1231435,1231436,1231437,1231438,1231439,1231440,1231441,1231442,1231443,1231444,1231445,1231446,1231447,1231448,1231449,1231450,1231451,1231452,1231453,1231454,1231455,1231456,1231457,1231458,1231459,1231460,1231461,1231462,1231463,1231464,1231465,1231466,1231467,1231468,1231469,1231470,1231471,1231472,1231473,1231474,1231475,1231476,1231477,1231478,1231479,1231480,1231481,1231482],
+  "Note": [1230800,1230801,1230802,1230803,1230804,1230805,1230806,1230807,1230808,1230809,1230810,1230811,1230812,1230813,1230814,1230815,1230816,1230817,1230818,1230819,1230820,1230821,1230822,1230823,1230824,1230825,1230826,1230827,1230828,1230829,1230830,1230831,1230832,1230833,1230834,1230835,1230836,1230837,1230838,1230839,1230840,1230841,1230842,1230843,1230844,1230845,1230846,1230847,1230848,1230849,1230850,1230851,1230852,1230853,1230854,1230855,1230856,1230857,1230858,1230859,1230860,1230861,1230862,1230863,1230864,1230865,1230866,1230867,1230868,1230869,1230870,1230871,1230872,1230873,1230874,1230875,1230876,1230877,1230878,1230879,1230880,1230881,1230882,1230883,1230884,1230885,1230886,1230887,1230888,1230889,1230890,1230891,1230892,1230893,1230894,1230895,1230896,1230897,1230898,1230899,1230900,1230901,1230902,1230903,1230904,1230905,1230906,1230907,1230908,1230909,1230910,1230911,1230912,1230913,1230914,1230915,1230916,1230917,1230918,1230919,1230920,1230921,1230922,1230923,1230924,1230925,1230926,1230927,1230928,1230929,1230930,1230931,1230932,1230933,1230934,1230935,1230936,1230937,1230938,1230939,1230940,1230941,1230942,1230943],
+  "Signpost": [1231483,1231484,1231485,1231486,1231487,1231488,1231489,1231490,1231491,1231492,1231493,1231494,1231495,1231496,1231497,1231498,1231499,1231500,1231501,1231502,1231503,1231504,1231505,1231506,1231507,1231508,1231509,1231510,1231511,1231512,1231513,1231514,1231515,1231516,1231517,1231518,1231519,1231520,1231521,1231522,1231523,1231524,1231525,1231526,1231527,1231528,1231529,1231530,1231531,1231532,1231533,1231534,1231535,1231536,1231537,1231538,1231539,1231540,1231541,1231542,1231543],
+  "Silos": [1231550,1231551,1231552,1231553,1231554,1231555,1231556],
+  "Stop 'n' Swop": [1230953,1230954,1230955,1230956,1230957,1230958],
+  "Ticket": [1231610,1231611,1231612,1231613],
+  "Train Switch": [1230790,1230791,1230792,1230793,1230794,1230795],
+  "Treble Clef": [1230781,1230782,1230783,1230784,1230785,1230786,1230787,1230788,1230789],
+  "Warp Pads": [1231557,1231558,1231559,1231560,1231561,1231562,1231563,1231564,1231565,1231566,1231567,1231568,1231569,1231570,1231571,1231572,1231573,1231574,1231575,1231576,1231577,1231578,1231579,1231580,1231581,1231582,1231583,1231584,1231585,1231586,1231587,1231588,1231589,1231590,1231591,1231592,1231593,1231594,1231595],
+};
+// END GENERATED
+
+const KIND_OF = {};
+for (const [kind, ids] of Object.entries(KINDS)) for (const id of ids) KIND_OF[id] = kind;
+const COLUMN_OF_KIND = {};
+for (const [column, kinds] of COLUMNS) for (const k of kinds || []) COLUMN_OF_KIND[k] = column;
+
+const state = { slotData: {}, checked: new Set(), missing: new Set(), items: [], locNames: {}, itemNames: {},
+  slot: 0, team: 0, goalDone: false };
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const compact = params.get("view") === "compact";
+if (compact) document.body.classList.add("compact");
+
+function worldOf(name) {
+  const prefix = name.includes(":") ? name.split(":")[0] : "";
+  if (prefix.startsWith("GI")) return "GI";
+  if (prefix === "SM" || prefix === "") return "IoH";
+  return WORLDS.some(([k]) => k === prefix) ? prefix : "IoH";
+}
+
+// A world's key from a name in world_order or loading_zones ("Jolly Roger's Lagoon - Town Center",
+// "Outside Grunty Industries"); null for a boss room.
+function worldKey(name) {
+  for (const [key, full] of WORLDS) if (name.includes(full)) return key;
+  return null;
+}
+
+function option(name, fallback) {
+  const opts = state.slotData.options || state.slotData;
+  return opts[name] ?? fallback;
+}
+
+function setStatus(text, kind) {
+  $("status").textContent = text;
+  $("status").className = kind || "";
+}
+
+function chip(text, kind) {
+  const el = document.createElement("span");
+  el.className = "chip" + (kind ? " " + kind : "");
+  el.textContent = text;
+  return el;
+}
+
+function idsOf(ranges) {
+  const ids = [];
+  for (const [a, b] of ranges) for (let i = a; i <= b; i++) if (state.itemNames[i] && !NOT_MOVES.has(i)) ids.push(i);
+  return ids;
+}
+
+function render() {
+  const sd = state.slotData, items = state.items, bt = sd.custom_bt_data || sd;
+  const counts = {};
+  for (const i of items) counts[i] = (counts[i] || 0) + 1;
+  const count = id => counts[id] || 0;
+  const jiggies = count(ITEM.jiggy);
+  const notes = 5 * count(ITEM.notes5) + 10 * count(ITEM.bass) + 20 * count(ITEM.treble);
+  const tokens = count(ITEM.token);
+  let jinjos = 0;
+  for (let i = ITEM.jinjoFirst; i <= ITEM.jinjoLast; i++) jinjos += count(i);
+
+  // Worlds: an entrance opens with its unlock item; it leads to loading_zones[entrance].
+  const order = Object.entries(bt.world_order || {});
+  const reqs = bt.world_requirements || {}, zones = bt.loading_zones || {};
+  const open = new Set(["IoH"]);
+  const worldChips = [];
+  let nextWorld = null;
+  for (const [entrance, unlock] of order.sort((a, b) => (reqs[a[0]] ?? 0) - (reqs[b[0]] ?? 0))) {
+    const opened = count(unlock) > 0, dest = zones[entrance] || entrance;
+    if (opened && worldKey(dest)) open.add(worldKey(dest));
+    if (!opened && nextWorld === null) nextWorld = reqs[entrance];
+    const shown = dest !== entrance ? `${entrance} → ${dest}` : entrance;
+    worldChips.push(chip(`${reqs[entrance] ?? "?"}: ${shown}`, opened && "done"));
+  }
+
+  // Goal
+  const goal = $("goal"); goal.replaceChildren();
+  const kind = GOALS[option("victory_condition", 0)] || "hag1";
+  if (state.goalDone) goal.append(chip("Goal complete!", "done"));
+  else {
+    const need = kind === "wonderwing" ? 32 : kind === "hag1" ? 0 : option(kind, 0);
+    if (need) goal.append(chip(`Mumbo Tokens ${Math.min(tokens, need)}/${need}`, tokens >= need && "done"));
+    if (kind === "hag1" || kind === "wonderwing" || option("victory_condition", 0) === 6) goal.append(chip("Defeat HAG 1"));
+  }
+
+  // Received totals
+  const siloCosts = bt.jamjars_silo_costs || {};
+  const nextSilo = Object.entries(siloCosts).filter(([id, c]) => !count(Number(id)) && c > notes)
+    .map(([, c]) => c).sort((a, b) => a - b)[0];
+  const worldNote = nextWorld == null ? "" : nextWorld > jiggies ? `next world at ${nextWorld}` : `enough for the next world (${nextWorld})`;
+  const totals = [["Jiggies", jiggies, worldNote],
+    ["Notes", notes, nextSilo ? `next move at ${nextSilo}` : ""], ["Jinjos", jinjos, ""],
+    [compact ? "Pages" : "Cheato Pages", count(ITEM.page), ""]];
+  if (!compact) {
+    totals.push(["Honeycombs", count(ITEM.honeycomb), ""]);
+    if (count(ITEM.doubloon)) totals.push(["Doubloons", count(ITEM.doubloon), ""]);
+    if (count(ITEM.relic) || option("randomize_green_relics", 0)) totals.push(["Green Relics", count(ITEM.relic), ""]);
+  }
+  if (kind !== "hag1" || tokens) totals.push([compact ? "Tokens" : "Mumbo Tokens", tokens, ""]);
+  $("totals").replaceChildren(...totals.map(([label, n, extra]) => {
+    const el = document.createElement("div"); el.className = "total";
+    el.innerHTML = `<small></small><b></b><small></small>`;
+    el.children[0].textContent = label; el.children[1].textContent = n; el.children[2].textContent = extra;
+    return el;
+  }));
+
+  // Table: checked/total for each world and column; columns no location of this seed uses are left out.
+  const cells = {};
+  for (const [key] of [...WORLDS, ["Total"]]) { cells[key] = {}; for (const [c] of COLUMNS) cells[key][c] = [0, 0]; }
+  for (const id of [...state.checked, ...state.missing]) {
+    const world = worldOf(state.locNames[id] || "");
+    const done = state.checked.has(id) ? 1 : 0;
+    for (const c of [COLUMN_OF_KIND[KIND_OF[id]] || "Other", "All"]) for (const w of [world, "Total"]) {
+      cells[w][c][0] += done; cells[w][c][1] += 1;
+    }
+  }
+  const shown = COLUMNS.map(([c]) => c).filter(c => cells.Total[c][1] > 0 && (!compact || COMPACT_COLUMNS.includes(c)));
+  const table = $("table"); table.replaceChildren();
+  const head = table.insertRow();
+  for (const c of ["World", ...shown]) { const th = document.createElement("th"); th.textContent = c; head.append(th); }
+  for (const [key, name] of [...WORLDS, ["Total", "Total"]]) {
+    if (key === "Total" && compact) continue;
+    const row = table.insertRow();
+    if (key === "Total") row.className = "total-row";
+    const w = row.insertCell(); w.textContent = compact ? key : name; w.className = "world" + (open.has(key) ? " open" : "");
+    for (const c of shown) {
+      const [done, total] = cells[key][c];
+      const td = row.insertCell();
+      td.textContent = total ? `${done}/${total}` : "–";
+      td.className = total && done === total ? "done" : done ? "some" : "";
+    }
+  }
+
+  // Worlds and items
+  $("worlds").replaceChildren(...worldChips);
+  const itemChips = (ranges, always) => idsOf(ranges)
+    .filter(id => !PROGRESSIVE.has(id) || count(id))
+    .map(id => chip(state.itemNames[id] + (count(id) > 1 ? ` ×${count(id)}` : ""), (count(id) || always) && "open"));
+  $("moves").replaceChildren(...itemChips(RANGES.moves, !option("randomize_bt_moves", 1)));
+  $("bk-section").classList.toggle("hidden", !option("randomize_bk_moves", 0));
+  $("bkmoves").replaceChildren(...itemChips(RANGES.bkmoves, false));
+  $("magic").replaceChildren(...itemChips(RANGES.magic, false));
+  const travel = itemChips(RANGES.travel, false);
+  $("travel").replaceChildren(...travel);
+}
+
+function connect(server, slot, password) {
+  $("who").textContent = `— ${slot}`;
+  let address = server.trim();
+  const explicit = /^wss?:\/\//.test(address);
+  if (!explicit && !/:\d+$/.test(address)) address += ":38281";
+  const local = /^(localhost|127\.|10\.|192\.168\.|\[?::1)/.test(address);
+  const urls = explicit ? [address] : local ? [`ws://${address}`, `wss://${address}`] : [`wss://${address}`, `ws://${address}`];
+  let attempt = 0, connected = false, pending = false;
+
+  // Redraws at most once a frame: a release or !collect sends many packets at once.
+  const scheduleRender = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; if (connected) render(); });
+  };
+
+  const open = () => {
+    const url = urls[attempt];
+    setStatus(`Connecting to ${url}…`);
+    const ws = new WebSocket(url);
+    const send = msgs => ws.send(JSON.stringify(msgs));
+    const goalKey = () => `_read_client_status_${state.team}_${state.slot}`;
+
+    ws.onmessage = event => {
+      for (const msg of JSON.parse(event.data)) {
+        switch (msg.cmd) {
+          case "RoomInfo":
+            send([{ cmd: "GetDataPackage", games: [GAME] }]);
+            break;
+          case "DataPackage": {
+            const data = msg.data.games[GAME];
+            for (const [name, id] of Object.entries(data.location_name_to_id)) state.locNames[id] = name;
+            for (const [name, id] of Object.entries(data.item_name_to_id)) state.itemNames[id] = name;
+            send([{ cmd: "Connect", game: GAME, name: slot, password: password || "", uuid: crypto.randomUUID?.() || String(Date.now()),
+              version: { major: 0, minor: 6, build: 1, class: "Version" }, items_handling: 7, tags: ["AP", "Tracker"], slot_data: true }]);
+            break;
+          }
+          case "Connected":
+            connected = true;
+            Object.assign(state, { slotData: msg.slot_data || {}, slot: msg.slot, team: msg.team,
+              checked: new Set(msg.checked_locations), missing: new Set(msg.missing_locations) });
+            send([{ cmd: "Get", keys: [goalKey()] }, { cmd: "SetNotify", keys: [goalKey()] }]);
+            setStatus("Connected", "ok");
+            $("obs").classList.remove("hidden");
+            $("connect").classList.add("hidden"); $("tracker").classList.remove("hidden");
+            break;
+          case "ConnectionRefused":
+            setStatus(`Refused: ${(msg.errors || []).join(", ")}`, "err");
+            break;
+          case "ReceivedItems":
+            if (msg.index === 0) state.items = [];
+            state.items.push(...msg.items.map(i => i.item));
+            break;
+          case "RoomUpdate":
+            for (const id of msg.checked_locations || []) { state.checked.add(id); state.missing.delete(id); }
+            break;
+          case "Retrieved":
+            state.goalDone = msg.keys[goalKey()] === GOAL_STATUS;
+            break;
+          case "SetReply":
+            if (msg.key === goalKey()) state.goalDone = msg.value === GOAL_STATUS;
+            break;
+        }
+      }
+      if (connected) scheduleRender();
+    };
+    ws.onclose = () => {
+      if (!connected && attempt + 1 < urls.length) { attempt++; open(); return; }
+      setStatus(connected ? "Disconnected, reconnecting…" : "Could not connect", "err");
+      connected = false; attempt = 0;
+      setTimeout(open, 5000);
+    };
+  };
+  open();
+}
+
+// "Copy OBS link": the compact view of this same page, with this connection.
+$("obs").addEventListener("click", async () => {
+  const q = new URLSearchParams(location.search);
+  q.set("view", "compact");
+  const link = location.href.split("?")[0] + "?" + q.toString();
+  try { await navigator.clipboard.writeText(link); $("obs").textContent = "Copied!"; }
+  catch { prompt("Copy this link into an OBS browser source:", link); }
+  setTimeout(() => { $("obs").textContent = "Copy OBS link"; }, 2000);
+});
+
+const server = params.get("server"), slot = params.get("slot");
+if (server && slot) {
+  connect(server, slot, params.get("password") || "");
+} else {
+  $("connect").classList.remove("hidden");
+  $("form").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = new FormData(e.target), q = new URLSearchParams();
+    q.set("server", f.get("server")); q.set("slot", f.get("slot"));
+    if (f.get("password")) q.set("password", f.get("password"));
+    if (compact) q.set("view", "compact");
+    location.search = q.toString();
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Banjo-Tooie Tracker (compact)</title>
+<style>body { background: transparent; }</style>
+<script>
+  // The compact view of tooie_tracker.html (for OBS): same page, same connection, view=compact.
+  const q = new URLSearchParams(location.search);
+  q.set("view", "compact");
+  location.replace("tooie_tracker.html?" + q.toString());
+</script>
+</head>
+<body></body>
+</html>

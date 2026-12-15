@@ -28,6 +28,7 @@
 #include "recompui/config.h"
 #include "elements/ui_label.h"
 #include "elements/ui_text_input.h"
+#include "elements/ui_toggle.h"
 #include "ultramodern/ultramodern.hpp"
 #include "util/file.h"
 
@@ -336,6 +337,7 @@ recompui::ContextId g_menu = recompui::ContextId::null();
 recompui::TextInput* g_server_input = nullptr;
 recompui::TextInput* g_slot_input = nullptr;
 recompui::TextInput* g_password_input = nullptr;
+recompui::Toggle* g_tracker_toggle = nullptr;
 recompui::Label* g_status_label = nullptr;
 bool g_menu_shown = false;
 
@@ -347,13 +349,14 @@ struct ConnectInfo {
     std::string server = kDefaultServer;
     std::string slot = "Player1";
     std::string password;
+    bool open_tracker = true;  // open the web tracker once connected
 };
 
 std::filesystem::path connect_file() {
     return recompui::file::get_app_folder_path() / "apconnect.txt";
 }
 
-// The last server, slot and password used, one per line.
+// The last server, slot and password used, one per line, then tracker=1/0.
 ConnectInfo load_connect_info() {
     ConnectInfo info;
     std::ifstream in(connect_file());
@@ -362,6 +365,7 @@ ConnectInfo load_connect_info() {
         if (std::getline(in, line)) info.server = line;
         if (std::getline(in, line)) info.slot = line;
         if (std::getline(in, line)) info.password = line;
+        if (std::getline(in, line)) info.open_tracker = line.rfind("tracker=0", 0) != 0;
     }
     for (std::string* s : {&info.server, &info.slot, &info.password}) {
         while (!s->empty() && (s->back() == '\r' || s->back() == '\n')) s->pop_back();
@@ -371,7 +375,8 @@ ConnectInfo load_connect_info() {
 
 void save_connect_info(const ConnectInfo& info) {
     std::ofstream out(connect_file(), std::ios::trunc);
-    out << info.server << "\n" << info.slot << "\n" << info.password << "\n";
+    out << info.server << "\n" << info.slot << "\n" << info.password << "\n"
+        << "tracker=" << (info.open_tracker ? 1 : 0) << "\n";
 }
 
 // Runs fn with the menu's context open, restoring whatever was open before.
@@ -434,6 +439,20 @@ void create_menu() {
     g_server_input = add_input("Server Address:Port", info.server, true);
     g_slot_input = add_input("Slot Name", info.slot, true);
     g_password_input = add_input("Password", info.password, false);
+
+    {
+        auto* row = g_menu.create_element<recompui::Element>(box);
+        row->set_display(recompui::Display::Flex);
+        row->set_flex_direction(recompui::FlexDirection::Row);
+        row->set_align_items(recompui::AlignItems::Center);
+        row->set_gap(16.0f);
+        row->set_margin_bottom(20.0f);
+        g_tracker_toggle = g_menu.create_element<recompui::Toggle>(row, recompui::ToggleSize::Medium);
+        g_tracker_toggle->set_checked(info.open_tracker);
+        auto* label = g_menu.create_element<recompui::Label>(row, "Open the tracker in the browser when connected",
+                                                             recompui::LabelStyle::Normal);
+        label->set_font_size(24.0f);
+    }
 
     g_status_label = g_menu.create_element<recompui::Label>(box, "Not connected", recompui::LabelStyle::Small);
     g_status_label->set_margin_bottom(16.0f);
@@ -559,6 +578,10 @@ int64_t slot_option(const char* key, int64_t fallback) {
     }
 }
 
+// This session's connection, for the tracker page; opened once a session.
+ConnectInfo g_session_info;
+bool g_tracker_opened = false;
+
 void start_session(const ConnectInfo* given = nullptr) {
     ConnectInfo info;
     if (given != nullptr) {
@@ -568,10 +591,13 @@ void start_session(const ConnectInfo* given = nullptr) {
             info.server = g_server_input->get_text();
             info.slot = g_slot_input->get_text();
             info.password = g_password_input->get_text();
+            info.open_tracker = g_tracker_toggle->is_checked();
         });
         save_connect_info(info);
     }
     stop_session();
+    g_session_info = info;
+    g_tracker_opened = false;
 
     tooie::ap::log_line("connecting to %s as %s", info.server.c_str(), info.slot.c_str());
     g_ap = AP_New();
@@ -774,6 +800,10 @@ void update_session() {
             g_announce_after = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             set_status("Connected");
             set_menu_shown(false);
+            if (g_session_info.open_tracker && !g_tracker_opened) {
+                g_tracker_opened = true;
+                tooie::ap::open_tracker_page(g_session_info.server, g_session_info.slot, g_session_info.password);
+            }
             // Everything already set in the save goes up too.
             tooie::ap::request_resend_all();
         }
@@ -1022,6 +1052,9 @@ void ui_update() {
                 info.server = value.substr(0, a);
                 info.slot = a == std::string::npos ? "" : value.substr(a + 1, b == std::string::npos ? b : b - a - 1);
                 info.password = b == std::string::npos ? "" : value.substr(b + 1);
+                // Unattended runs open no browser unless BT_TRACKER=1.
+                const char* tracker = std::getenv("BT_TRACKER");
+                info.open_tracker = tracker != nullptr && std::string(tracker) == "1";
                 start_session(&info);
             }
         }
