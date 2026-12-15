@@ -1,6 +1,6 @@
 """Fills the location kinds table of assets/tooie_tracker.html from the apworld.
 
-Usage: python tools/make_tracker_data.py <path to worlds/banjo_tooie>
+Usage: python tools/make_tracker_data.py <path to worlds/banjo_tooie_recomp>
 
 A location's kind is its group in Locations.py (LocationData's last field):
 the tracker sorts checks into columns by it. The datapackage the server sends

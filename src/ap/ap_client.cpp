@@ -40,7 +40,7 @@ namespace {
 // The game name the apworld registers. The fork keeps the original's name for
 // now, so seeds from the original apworld can be used to test; it changes
 // together with the apworld when that gets its own name.
-constexpr const char* kGameName = "Banjo-Tooie";
+constexpr const char* kGameName = "Banjo-Tooie Recompiled";
 constexpr const char* kDefaultServer = "archipelago.gg:38281";
 
 enum class Phase {
