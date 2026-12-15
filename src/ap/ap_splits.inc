@@ -96,3 +96,10 @@
 { 1230793, 0x34, 7, "HFP: Icy Side Train Switch", kScopeSwitch },
 { 1230794, 0x7B, 3, "IoH: Train Switch", kScopeSwitch },
 { 1230795, 0x0D, 6, "WW: Train Switch", kScopeSwitch },
+
+// The Mystery Eggs (Stop 'n' Swop). Hitting a BK cartridge (chbkcart) is the
+// location of what it holds; having the egg (the flag Heggy reads) is the
+// item. The cartridge reads the flag to know it was opened, so in its scope
+// the flag answers whether the location is checked.
+{ 1230956, 0x77, 5, "SM: Pink Mystery Egg", kScopeCart },
+{ 1230957, 0x77, 3, "SM: Blue Mystery Egg", kScopeCart },

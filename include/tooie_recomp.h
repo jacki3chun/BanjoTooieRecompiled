@@ -111,6 +111,9 @@ void tooie_ap_scope_end(void);
 // nonzero when answered for Honey B (scope 3).
 int tooie_ap_extra_health(uint8_t* rdram, recomp_context* ctx, int entry);
 // Warp pads (silo 0) and Isle o' Hags' silos (silo 1): whether a destination is offered.
+// BK cartridges (Stop 'n' Swop): the hit is a location; the Ice Key's count in scope.
+void tooie_ap_cart_event(uint8_t* rdram, recomp_context* ctx);
+int tooie_ap_cart_inventory(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, int silo);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);

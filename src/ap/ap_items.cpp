@@ -72,6 +72,13 @@ constexpr int64_t kHoneycomb = 1230512;
 constexpr int64_t kCheatoPage = 1230513;
 constexpr int64_t kDoubloon = 1230514;
 constexpr int64_t kTrebleClef = 1230516;
+constexpr int64_t kIceKey = 1230799;
+// Stop 'n' Swop items that are flag bits: the two Mystery Eggs, and what
+// Heggy hatches from them (Breegull Bash, Homing Eggs). Always the server's:
+// a seed that doesn't randomize them still places them where they belong.
+constexpr int64_t kStopNSwapBits[] = {1230803, 1230804, 1230800, 1230802};
+// The BK cartridges by kind (chbkcart): what hitting each one checks.
+constexpr int64_t kCartLocations[] = {1230958 /* Ice Key */, 1230957 /* Blue Egg */, 1230956 /* Pink Egg */};
 constexpr int64_t kNotes = 1230797;     // "5 Notes"
 constexpr int64_t kBassClef = 1230781;  // 10 notes
 constexpr int64_t kFirstJinjo = 1230501;  // white .. black, 1230501..1230509
@@ -97,7 +104,7 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5 };
+enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6 };
 
 struct Split {
     int64_t location;
@@ -182,6 +189,7 @@ constexpr int64_t kHealthUp = 1230916;
 constexpr uint32_t kHealthByte = 0x98U;
 constexpr uint32_t kHealthShift = 2;
 std::array<std::atomic<bool>, kHoneyBCount> g_honeyb_checked{};
+std::atomic<bool> g_ice_key_checked{false};
 std::atomic<bool> g_honeyb_managed{false};
 // Isle o' Hags' silos and the warp pads, when the seed randomizes them: their
 // tags are split locations, and their bits are managed (kept as received).
@@ -220,6 +228,7 @@ Spendable g_pages_held{10};
 Spendable g_tickets_held{13};
 Spendable g_doubloons_held{14};
 Spendable g_beans_held{16};
+Spendable g_ice_keys_held{19};  // item 0x53
 constexpr int64_t kTicket = 1230922;
 constexpr int64_t kBean = 1230924;
 
@@ -289,6 +298,8 @@ uint32_t spent(uint8_t* rdram, uint32_t block, uint32_t index) {
         return flag(0x11, 4) * 20 + flag(0x11, 5) * 5 + flag(0x13, 2) * 2 + flag(0x17, 0);
     case 16:  // beans: one per bean planted
         return flag(0x65, 7) + flag(0x65, 6);
+    case 19:  // the Ice Key, once its vault is opened (flag 0x3E2)
+        return flag(0x77, 2);
     default:
         return 0;
     }
@@ -299,7 +310,19 @@ void sync_inventory(uint8_t* rdram, uint32_t block) {
     if ((inventory >> 24) != 0x80U || inventory + 0x40 > kRdramLimit) {
         return;
     }
-    for (Spendable* s : {&g_honeycombs_held, &g_pages_held, &g_tickets_held, &g_doubloons_held, &g_beans_held}) {
+    static const bool flag_log = [] { const char* e = std::getenv("BT_AP_FLAGLOG"); return e != nullptr && *e == '1'; }();
+    if (flag_log) {  // the other slots too, for finding what an event gives
+        static uint16_t last[24];
+        static bool primed = false;
+        for (uint32_t i = 0; i < 24; ++i) {
+            const uint16_t v = static_cast<uint16_t>(rd16(rdram, inventory + i * 2U) ^ rd16(rdram, kInventoryKeys + i * 8U));
+            if (primed && v != last[i]) tooie::ap::log_line("inventory slot %u changed: %u -> %u", i, last[i], v);
+            last[i] = v;
+        }
+        primed = true;
+    }
+    for (Spendable* s : {&g_honeycombs_held, &g_pages_held, &g_tickets_held, &g_doubloons_held, &g_beans_held,
+                         &g_ice_keys_held}) {
         const uint32_t received = s->received.load(std::memory_order_relaxed);
         const uint32_t used = spent(rdram, block, s->index);
         const uint32_t target = used >= received ? 0 : received - used;
@@ -332,7 +355,8 @@ bool is_applied_item(int64_t id) {
 
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options) {
     const bool jinjos_randomized = options.randomize_jinjos;
-    uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0, tickets = 0, beans = 0, health_ups = 0;
+    uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0, tickets = 0, beans = 0, health_ups = 0,
+             ice_keys = 0;
     std::array<uint32_t, 9> jinjos{};
     std::vector<uint16_t> bits;
     const auto& by_id = bit_items_by_id();
@@ -368,6 +392,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
         else if (id == kCheatoPage) ++pages;
         else if (id == kDoubloon) ++doubloons;
         else if (id == kNotes) notes += 5;
+        else if (id == kIceKey) ++ice_keys;
         else if (id == kBassClef) notes += 10;
         else if (id == kTrebleClef) notes += 20;
         else if (id >= kFirstJinjo && id < kFirstJinjo + 9) ++jinjos[static_cast<size_t>(id - kFirstJinjo)];
@@ -385,6 +410,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_tickets_held.received.store(tickets, std::memory_order_relaxed);
     g_doubloons_held.received.store(doubloons, std::memory_order_relaxed);
     g_beans_held.received.store(beans, std::memory_order_relaxed);
+    g_ice_keys_held.received.store(ice_keys, std::memory_order_relaxed);
     g_health_ups.store(health_ups, std::memory_order_relaxed);
     g_honeyb_managed.store(options.honeyb_rewards, std::memory_order_relaxed);
     g_silos_split.store(options.randomize_silos, std::memory_order_relaxed);
@@ -397,6 +423,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
         if (int b = bit_of(id); b >= 0) managed[static_cast<size_t>(b)] = true;
     };
     for (int64_t id : kManagedBtMoves) manage(id);
+    for (int64_t id : kStopNSwapBits) manage(id);
     if (options.randomize_silos) {
         for (int64_t id = kFirstIohSiloItem; id <= kLastIohSiloItem; ++id) manage(id);
     }
@@ -463,6 +490,7 @@ const std::vector<int64_t>& split_locations() {
         std::vector<int64_t> v;
         for (const Split& s : kSplits) v.push_back(s.location);
         for (int64_t id : kHoneyBRewards) v.push_back(id);
+        v.push_back(kCartLocations[0]);  // the Ice Key: no flag of its own
         return v;
     }();
     return ids;
@@ -471,6 +499,7 @@ const std::vector<int64_t>& split_locations() {
 void set_split_checked(size_t index, bool checked) {
     if (index < kSplitCount) g_split_checked[index].store(checked, std::memory_order_relaxed);
     else if (index - kSplitCount < kHoneyBCount) g_honeyb_checked[index - kSplitCount].store(checked, std::memory_order_relaxed);
+    else if (index - kSplitCount == kHoneyBCount) g_ice_key_checked.store(checked, std::memory_order_relaxed);
 }
 
 void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
@@ -631,6 +660,17 @@ int32_t block_bit_of_flag(int32_t flag) {
 // func_800DA298 (read a game flag), on entry: a0 = flag.
 extern "C" int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx) {
     if (g_scope == kScopeNone || !answering(rdram)) return 0;
+    // A BK cartridge also hides once its item was used: the Ice Key's vault
+    // opened (0x3E2), the egg hatched (0x3E4, 0x3E6). With the items shuffled
+    // that can happen before the cartridge was ever hit, so only its own
+    // location decides.
+    if (g_scope == kScopeCart) {
+        const uint32_t flag = static_cast<uint32_t>(ctx->r4);
+        if (flag == 0x3E2 || flag == 0x3E4 || flag == 0x3E6) {
+            ctx->r2 = 0;
+            return 1;
+        }
+    }
     const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
     const int split = bit < 0 ? -1 : split_of_bit(bit);
     if (split < 0 || kSplits[static_cast<size_t>(split)].scope != g_scope) return 0;
@@ -647,6 +687,13 @@ extern "C" int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx) {
     if (!answering(rdram)) return 0;
     const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
     if (bit < 0) return 0;
+    // BT_AP_FLAGLOG=1: every flag the game writes while a file is played
+    // (for finding which flag an event sets).
+    static const bool flag_log = [] { const char* e = std::getenv("BT_AP_FLAGLOG"); return e != nullptr && *e == '1'; }();
+    if (flag_log) {
+        tooie::ap::log_line("flag write 0x%03X = %u (byte 0x%02X bit %d, scope %d)", static_cast<uint32_t>(ctx->r4),
+                            static_cast<uint32_t>(ctx->r5), bit >> 3, bit & 7, g_scope);
+    }
     if (const int split = split_of_bit(bit);
         split >= 0 && static_cast<uint32_t>(ctx->r5) != 0 && kSplits[static_cast<size_t>(split)].scope == g_scope) {
         const Split& s = kSplits[static_cast<size_t>(split)];
@@ -697,3 +744,42 @@ extern "C" int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, 
 }
 
 
+
+// A BK cartridge's own code (chbkcart): func_808004DC_chbkcart, on entry:
+// a0 = the cartridge, a1 = the event. Event 0x40 is the hit that pops its
+// item out; in the vanilla game the item can't be kept (it needs Banjo-
+// Kazooie's Stop 'n' Swop), and with Archipelago the hit is the location.
+extern "C" void tooie_ap_cart_event(uint8_t* rdram, recomp_context* ctx) {
+    static const bool flag_log = [] { const char* e = std::getenv("BT_AP_FLAGLOG"); return e != nullptr && *e == '1'; }();
+    if (flag_log && static_cast<uint32_t>(ctx->r5) != 0x9C) {
+        tooie::ap::log_line("cartridge 0x%08X event 0x%X", static_cast<uint32_t>(ctx->r4), static_cast<uint32_t>(ctx->r5));
+    }
+    if (!answering(rdram) || static_cast<uint32_t>(ctx->r5) != 0x40) return;
+    const uint32_t actor = static_cast<uint32_t>(ctx->r4);
+    const uint32_t kind = ((rd32(rdram, actor + 0x74) & 0xFFFFU) >> 7) - 0x32U;
+    if (kind >= std::size(kCartLocations)) return;
+    const int64_t location = kCartLocations[kind];
+    bool first = false;
+    const char* name = "IoH: Ice Key";
+    if (kind == 0) {
+        first = !g_ice_key_checked.exchange(true);
+    } else {
+        for (size_t i = 0; i < kSplitCount; ++i) {
+            if (kSplits[i].location == location) {
+                first = !g_split_checked[i].exchange(true);
+                name = kSplits[i].name;
+            }
+        }
+    }
+    if (first) tooie::ap::log_line("check: %s (location %lld, cartridge hit)", name, static_cast<long long>(location));
+    tooie::ap::queue_checks({location});
+}
+
+// func_800D1A04 (how many of a spendable item), on entry: a0 = the item. In a
+// cartridge's scope, the Ice Key's count answers whether its location is
+// checked (the cartridge hides once it was opened).
+extern "C" int tooie_ap_cart_inventory(uint8_t* rdram, recomp_context* ctx) {
+    if (g_scope != kScopeCart || !answering(rdram) || static_cast<uint32_t>(ctx->r4) != 0x53) return 0;
+    ctx->r2 = g_ice_key_checked.load(std::memory_order_relaxed) ? 1 : 0;
+    return 1;
+}

@@ -24636,6 +24636,7 @@ L_80801064:
 RECOMP_FUNC void func_80800000_chbkcart(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(6)) { func_80800000_chbkcart(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800000: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800004: sw          $ra, 0x14($sp)
@@ -25659,6 +25660,7 @@ L_808004CC:
 RECOMP_FUNC void func_808004DC_chbkcart(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    tooie_ap_cart_event(rdram, ctx);
     // 0x808004DC: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x808004E0: sw          $s0, 0x18($sp)

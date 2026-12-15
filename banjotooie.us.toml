@@ -952,3 +952,20 @@ text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_13(rdram, ctx); tooie
 func = "chswitch_entrypoint_14"
 before_vram = 0x80800D04
 text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_14(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+# BK cartridges (scope 6): the hit is the location of what the cartridge holds.
+
+[[patches.hook]]
+func = "func_80800000_chbkcart"
+before_vram = 0x80800000
+text = "if (tooie_ap_scope_begin(6)) { func_80800000_chbkcart(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808004DC_chbkcart"
+before_vram = 0x808004DC
+text = "tooie_ap_cart_event(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_800D1A04"
+before_vram = 0x800D1A04
+text = "if (tooie_ap_cart_inventory(rdram, ctx)) return;"

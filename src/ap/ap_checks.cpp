@@ -39,6 +39,7 @@ struct Location {
 
 constexpr Location kLocations[] = {
 #include "ap_locations.inc"
+#include "ap_locations_extra.inc"
 };
 
 uint32_t rd8(uint8_t* rdram, uint32_t a) {
