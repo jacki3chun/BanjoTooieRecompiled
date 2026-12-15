@@ -44,6 +44,8 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <string>
 #include <iterator>
 #include <atomic>
 #include <cstdint>
@@ -295,6 +297,7 @@ constexpr const char* kOneShotNames[kOneShotCount] = {"Egg Nest", "Feather Nest"
 std::array<std::atomic<uint32_t>, kOneShotCount> g_oneshot_received{};
 std::array<std::array<uint32_t, kOneShotCount>, 3> g_applied{};
 std::filesystem::path g_applied_path;  // empty until read for this connection
+bool g_applied_dirty = false;          // applied since last written
 
 
 uint32_t rd8(uint8_t* rdram, uint32_t a) {
@@ -715,6 +718,17 @@ struct ZoneWarp {
 std::mutex g_zones_mutex;
 std::vector<ZoneWarp> g_zone_warps;
 
+// The moves a shuffled entrance can need, by their Jamjars silo.
+const char* move_name(int64_t silo) {
+    switch (silo) {
+    case 1230754: return "Breegull Blaster";
+    case 1230759: return "Grenade Eggs";
+    case 1230763: return "Ice Eggs";
+    case 1230766: return "Sub-Aqua Egg Aiming";
+    default: return "a move";
+    }
+}
+
 const ZoneEntrance* zone_entrance(const std::string& name) {
     for (const ZoneEntrance& z : kZoneEntrances) {
         if (name == z.name) return &z;
@@ -828,8 +842,14 @@ void apply_one_shots(uint8_t* rdram, recomp_context* ctx, uint32_t block) {
             give_nest(rdram, ctx, block, i == kFeatherNest);
             ++applied;
         }
-        save_applied();
+        g_applied_dirty = true;
         return;
+    }
+    // Written once everything pending is applied, not once per item: a burst
+    // of received items doesn't touch the disk every frame.
+    if (g_applied_dirty) {
+        g_applied_dirty = false;
+        save_applied();
     }
 }
 
@@ -1260,6 +1280,14 @@ extern "C" int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where
                 if (sp_row.location != need) continue;
                 if ((rd8(rdram, block + sp_row.byte) & (1U << sp_row.bit)) == 0) {
                     tooie::ap::log_line("loading zone: map 0x%03X exit %u needs a move (location %lld); blocked", w.to_map, w.to_exit, static_cast<long long>(need));
+                    // Once per try (the warp is asked for every frame the
+                    // player stands in it).
+                    static std::chrono::steady_clock::time_point last{};
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now - last > std::chrono::seconds(4)) {
+                        tooie::ap::show_message(std::string("This way needs ") + tooie::ap::move_name(need));
+                    }
+                    last = now;
                     return 1;
                 }
             }

@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
@@ -518,8 +519,14 @@ void send_queued_checks() {
 // resends the list changes nothing). The list is APCpp's full one: its
 // received_items leaves out the slot's own items found in its own world, and
 // those count here like any other (a vanilla pickup only counts through them).
+void read_server_messages();
+std::chrono::steady_clock::time_point g_announce_after{};
+
 void update_received_items() {
     const size_t count = AP_GetAllReceivedItemsSize(g_ap);
+    // Items arriving during play are shown; the list sent on connecting (and
+    // the starting items, which come just after it) isn't.
+    const bool announce = g_items_published && std::chrono::steady_clock::now() >= g_announce_after;
     if (count == g_items_seen && g_items_published) {
         return;
     }
@@ -535,6 +542,11 @@ void update_received_items() {
         tooie::ap::log_line("received: %s (item %lld) from %s%s", name != nullptr ? name : "?",
                             static_cast<long long>(item), from != nullptr ? from : "?",
                             tooie::ap::is_applied_item(item) ? "" : " (not applied yet)");
+        if (announce && name != nullptr) {
+            const std::string me = AP_GetPlayerName(g_ap);
+            tooie::ap::show_message(from != nullptr && me != from ? std::string(name) + " from " + from
+                                                                   : "Found your " + std::string(name));
+        }
     }
     std::vector<int64_t> items;
     items.reserve(count);
@@ -673,6 +685,7 @@ void update_session() {
                                 g_options.auto_enable_cheats, g_options.randomize_green_relics,
                                 static_cast<long long>(g_options.relics_chamber), static_cast<long long>(g_options.relics_boss));
             g_items_published = false;
+            g_announce_after = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             set_status("Connected");
             set_menu_shown(false);
             // Everything already set in the save goes up too.
@@ -702,6 +715,7 @@ void update_session() {
     if (g_ap != nullptr && g_was_authenticated) {
         send_queued_checks();
         update_received_items();
+        read_server_messages();
         check_goal();
         if (g_items_published) {
             check_world_unlocks();
@@ -717,6 +731,143 @@ void update_session() {
 // The UI is set up on the render thread after the game may already count as
 // started (--game skips the launcher); the config modal is the last thing it
 // creates, and asking for it throws until then.
+// On-screen messages: up to kMessageLines lines in the bottom-left corner,
+// each shown for kMessageTime, over the game (an overlay that takes no
+// input). Nothing here waits on anything: show_message only appends to a
+// short queue (bounded, so a release of hundreds of items can't pile up), and
+// the UI thread takes the whole queue once a tick and redraws the overlay at
+// most once, only when something changed. A batch bigger than the overlay
+// shows its newest lines and how many more there were.
+constexpr size_t kMessageLines = 5;
+constexpr size_t kMessageQueueLimit = 64;
+constexpr auto kMessageTime = std::chrono::seconds(6);
+struct ShownMessage {
+    std::string text;
+    std::chrono::steady_clock::time_point until;
+};
+std::mutex g_message_mutex;
+std::deque<std::string> g_message_queue;  // from any thread
+size_t g_messages_dropped = 0;            // past kMessageQueueLimit
+std::deque<ShownMessage> g_messages;      // UI thread only
+recompui::ContextId g_message_context = recompui::ContextId::null();
+recompui::Element* g_message_boxes[kMessageLines] = {};
+recompui::Label* g_message_labels[kMessageLines] = {};
+
+void create_message_overlay() {
+    auto previous = recompui::try_close_current_context();
+    g_message_context = recompui::create_context();
+    g_message_context.set_captures_input(false);
+    g_message_context.set_captures_mouse(false);
+    g_message_context.open();
+    auto* root = g_message_context.get_root_element();
+    root->set_position(recompui::Position::Absolute);
+    root->set_left(0.0f);
+    root->set_top(0.0f);
+    root->set_right(0.0f);
+    root->set_bottom(0.0f);
+    root->set_padding(24.0f);
+    root->set_display(recompui::Display::Flex);
+    root->set_flex_direction(recompui::FlexDirection::Column);
+    root->set_justify_content(recompui::JustifyContent::FlexEnd);
+    root->set_align_items(recompui::AlignItems::FlexStart);
+    root->set_gap(6.0f);
+    for (size_t i = 0; i < kMessageLines; ++i) {
+        auto* box = g_message_context.create_element<recompui::Element>(root);
+        box->set_padding(8.0f);
+        box->set_border_radius(8.0f);
+        box->set_background_color(recompui::Color{8, 7, 13, 200});
+        box->set_max_width(900.0f);
+        box->set_display(recompui::Display::None);
+        g_message_boxes[i] = box;
+        g_message_labels[i] = g_message_context.create_element<recompui::Label>(box, "", recompui::LabelStyle::Small);
+    }
+    g_message_context.close();
+    recompui::show_context(g_message_context, "");
+    if (previous != recompui::ContextId::null()) {
+        previous.open();
+    }
+}
+
+void update_messages() {
+    if (g_message_context == recompui::ContextId::null()) {
+        create_message_overlay();
+    }
+    const auto now = std::chrono::steady_clock::now();
+    bool changed = false;
+    std::deque<std::string> batch;
+    size_t dropped = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_message_mutex);
+        batch.swap(g_message_queue);
+        dropped = g_messages_dropped;
+        g_messages_dropped = 0;
+    }
+    if (!batch.empty()) {
+        changed = true;
+        if (batch.size() + dropped > kMessageLines) {
+            const size_t keep = kMessageLines - 1;
+            const size_t more = batch.size() - keep + dropped;
+            g_messages.clear();
+            g_messages.push_back({"...and " + std::to_string(more) + " more", now + kMessageTime});
+            for (size_t i = batch.size() - keep; i < batch.size(); ++i) {
+                g_messages.push_back({std::move(batch[i]), now + kMessageTime});
+            }
+        } else {
+            for (std::string& text : batch) {
+                g_messages.push_back({std::move(text), now + kMessageTime});
+            }
+        }
+    }
+    while (g_messages.size() > kMessageLines) {
+        g_messages.pop_front();
+        changed = true;
+    }
+    while (!g_messages.empty() && g_messages.front().until <= now) {
+        g_messages.pop_front();
+        changed = true;
+    }
+    if (!changed) {
+        return;
+    }
+    auto previous = recompui::try_close_current_context();
+    g_message_context.open();
+    for (size_t i = 0; i < kMessageLines; ++i) {
+        if (i < g_messages.size()) {
+            g_message_labels[i]->set_text(g_messages[i].text);
+            g_message_boxes[i]->set_display(recompui::Display::Block);
+        } else {
+            g_message_boxes[i]->set_display(recompui::Display::None);
+        }
+    }
+    g_message_context.close();
+    if (previous != recompui::ContextId::null()) {
+        previous.open();
+    }
+}
+
+// APCpp's messages: items this slot sent to others, and hints about this slot.
+void read_server_messages() {
+    while (AP_IsMessagePending(g_ap)) {
+        AP_Message* msg = AP_GetEarliestMessage(g_ap);
+        if (msg != nullptr) {
+            if (msg->type == AP_MessageType::ItemSend) {
+                const auto* send = static_cast<AP_ItemSendMessage*>(msg);
+                tooie::ap::log_line("sent: %s to %s", send->item.c_str(), send->recvPlayer.c_str());
+                tooie::ap::show_message("Sent " + send->item + " to " + send->recvPlayer);
+            } else if (msg->type == AP_MessageType::Hint) {
+                const auto* hint = static_cast<AP_HintMessage*>(msg);
+                const std::string me = AP_GetPlayerName(g_ap);
+                if (!hint->checked && (hint->sendPlayer == me || hint->recvPlayer == me)) {
+                    tooie::ap::log_line("hint: %s", hint->text.c_str());
+                    tooie::ap::show_message("Hint: " + hint->recvPlayer + "'s " + hint->item + " is at " +
+                                            hint->location + " (" + hint->sendPlayer + "'s world)");
+                }
+            }
+        }
+        AP_ClearEarliestMessage(g_ap);
+    }
+}
+
 bool ui_ready() {
     static bool ready = false;
     if (!ready) {
@@ -735,6 +886,15 @@ namespace tooie::ap {
 
 void install() {
     ultramodern::set_save_file_chooser(save_file_chooser);
+}
+
+void show_message(const std::string& text) {
+    std::lock_guard<std::mutex> lock(g_message_mutex);
+    if (g_message_queue.size() >= kMessageQueueLimit) {
+        g_message_queue.pop_front();
+        ++g_messages_dropped;
+    }
+    g_message_queue.push_back(text);
 }
 
 void queue_checks(const std::vector<int64_t>& location_ids) {
@@ -789,6 +949,7 @@ void ui_update() {
     }
 
     set_menu_shown(g_phase == Phase::Menu || g_phase == Phase::Connecting);
+    update_messages();
     if (g_ap != nullptr) {
         try {
             update_session();

@@ -39,6 +39,9 @@ void request_resend_all();
 
 // Printf-style line to the log, timestamped. Thread-safe.
 void log_line(const char* fmt, ...);
+// A line on screen for a few seconds (items received and sent, hints, doors
+// that need a move). Any thread.
+void show_message(const std::string& text);
 
 // The slot's options that change how items apply (from the slot data).
 struct SlotOptions {
