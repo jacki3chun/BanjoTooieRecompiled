@@ -22,10 +22,45 @@ This is a fork of [Vidanox/BanjoTooieRecompiled](https://github.com/Vidanox/Banj
 that adds [Archipelago](https://archipelago.gg) multiworld support to the port itself: the game
 connects to an Archipelago server directly, with no patched ROM, emulator or separate client. Its
 apworld is a fork of [jjjj12212/Archipelago-BanjoTooie](https://github.com/jjjj12212/Archipelago-BanjoTooie)
-at [jacki3chun/Archipelago-BanjoTooie](https://github.com/jacki3chun/Archipelago-BanjoTooie).
+at [jacki3chun/Archipelago-BanjoTooie](https://github.com/jacki3chun/Archipelago-BanjoTooie), whose
+game is **"Banjo-Tooie Recompiled"**: separate from the original "Banjo-Tooie" world, which is for
+the patched ROM.
 
-**Status: in development, not playable with Archipelago yet.** The rest of this README describes
-the port as inherited from upstream.
+**Status: release candidate (`ap-v0.1.0-rc1`).** Every location and shuffle of an "allsanity"
+seed is supported, but no full playthrough has been finished yet: please report what you find.
+After [Playing with Archipelago](#playing-with-archipelago), this README describes the port as
+inherited from upstream.
+
+## Playing with Archipelago
+
+You need Archipelago 0.6.7 or later, `banjo_tooie_recomp.apworld` (from the
+[releases](https://github.com/jacki3chun/BanjoTooieRecompiled/releases)), and your own Banjo-Tooie
+(USA) ROM.
+
+1. Put `banjo_tooie_recomp.apworld` in Archipelago's `custom_worlds` folder. Your yaml says
+   `game: Banjo-Tooie Recompiled`. Generate and host as usual. Options the port can't do yet are
+   refused when the seed is generated, with the reason.
+2. Start the game and pick your ROM. The Archipelago screen asks for the server, slot and
+   password; **Play Offline** plays without it.
+3. Each seed plays on its own save file, kept with the game's saves and named after the seed and
+   slot; inside it, pick a file as usual.
+
+What the port does:
+
+- Sends every check of the apworld's locations (Jiggies, notes, Jinjos, pages, honeycombs,
+  Glowbos, moves, nests, signposts, warp pads, silos, stations, Chuffy, Stop 'n' Swop, relics…)
+  and gives every item: counts, moves, world unlocks by Jiggies, magic, keys and the one-time
+  Egg, Feather and Golden Egg nests.
+- Shuffled worlds and loading zones, Jamjars' silo costs, the goal, HAG-1 opening, signpost hints.
+- Messages in the bottom-left corner: items received and sent, hints, signpost hints, and a
+  shuffled door that needs a move.
+- DeathLink, both ways.
+- A web tracker (`assets/tooie_tracker.html`), opened in the browser once connected (a switch on
+  the connect screen turns that off). Its **Copy OBS link** button gives a compact, transparent
+  view for streaming.
+
+Not yet: the `extra_cheats` option, and traps other than Golden Egg traps (set the other trap
+weights to 0). The apworld refuses those settings.
 
 ## AI disclosure
 
@@ -48,6 +83,7 @@ and we respect that:
 ## Table of Contents
 
 * [About this fork](#about-this-fork)
+* [Playing with Archipelago](#playing-with-archipelago)
 * [AI disclosure](#ai-disclosure)
 * [Status](#status)
 * [System Requirements](#system-requirements)
