@@ -210,6 +210,10 @@ std::atomic<bool> g_backdoors{false};
 std::atomic<bool> g_gi_frontdoor{false};
 std::atomic<bool> g_skip_klungo{false};
 std::atomic<bool> g_auto_cheats{false};
+// Jamjars' silo costs by location (set_silo_costs); read on the game thread.
+std::mutex g_silo_costs_mutex;
+std::unordered_map<int64_t, int32_t> g_silo_costs;
+constexpr int64_t kFirstJamjarsSilo = 1230753, kLastJamjarsSilo = 1230776;
 constexpr uint32_t kHealthByte = 0x98U;
 constexpr uint32_t kHealthShift = 2;
 std::array<std::atomic<bool>, kHoneyBCount> g_honeyb_checked{};
@@ -649,6 +653,11 @@ void set_split_checked(size_t index, bool checked) {
     else if (n - kNestCount < kSignpostCount) g_signpost_checked[n - kNestCount].store(checked, std::memory_order_relaxed);
 }
 
+void set_silo_costs(const std::unordered_map<int64_t, int32_t>& costs) {
+    std::lock_guard<std::mutex> lock(g_silo_costs_mutex);
+    g_silo_costs = costs;
+}
+
 void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     if (!g_active.load(std::memory_order_acquire)) {
         return;
@@ -1014,3 +1023,38 @@ extern "C" void tooie_ap_relic_requirement(uint8_t* rdram, recomp_context* ctx, 
     if (boss) ctx->r24 = g_relics_boss.load(std::memory_order_relaxed);
     else ctx->r15 = g_relics_chamber.load(std::memory_order_relaxed);
 }
+
+// func_80800000_sumole (a Jamjars silo's cost in notes), on entry: a0 = the
+// silo, a1 = its move table. The entry (16 bytes, chosen by the float at
+// silo + 0x54) holds the move at +0xA, whose flag is move + 0xED; the silo
+// location is the split row with that bit. Nonzero: answered with the seed's
+// cost.
+extern "C" int tooie_ap_silo_cost(uint8_t* rdram, recomp_context* ctx) {
+    if (!answering(rdram)) return 0;
+    const uint32_t silo = static_cast<uint32_t>(ctx->r4);
+    const uint32_t table = static_cast<uint32_t>(ctx->r5);
+    if ((silo >> 24) != 0x80U || (table >> 24) != 0x80U) return 0;
+    const uint32_t raw = rd32(rdram, silo + 0x54U);
+    float index_f;
+    std::memcpy(&index_f, &raw, sizeof index_f);
+    const int32_t index = static_cast<int32_t>(index_f);
+    if (index < 0 || index > 64) return 0;
+    const int32_t move = static_cast<int8_t>(rd8(rdram, table + static_cast<uint32_t>(index) * 16U + 0xAU));
+    const int32_t bit = move + 0xED - kFirstBlockFlag;
+    int64_t location = 0;
+    for (const Split& sp : kSplits) {
+        if (sp.byte * 8 + sp.bit == bit && sp.location >= kFirstJamjarsSilo && sp.location <= kLastJamjarsSilo) location = sp.location;
+    }
+    if (location == 0) return 0;
+    std::lock_guard<std::mutex> lock(g_silo_costs_mutex);
+    const auto it = g_silo_costs.find(location);
+    if (it == g_silo_costs.end()) return 0;
+    static int64_t last_logged = 0;
+    if (last_logged != location) {
+        last_logged = location;
+        tooie::ap::log_line("silo cost: move %d (location %lld) costs %d notes", move, static_cast<long long>(location), it->second);
+    }
+    ctx->r2 = static_cast<uint32_t>(it->second);
+    return 1;
+}
+

@@ -1064,3 +1064,10 @@ text = "tooie_ap_relic_requirement(rdram, ctx, 0);"
 func = "func_8080000C_chtemplebossdoor"
 before_vram = 0x80800054
 text = "tooie_ap_relic_requirement(rdram, ctx, 1);"
+
+# Jamjars' silo costs (jamjars_silo_costs): the seed's cost for each silo.
+
+[[patches.hook]]
+func = "func_80800000_sumole"
+before_vram = 0x80800000
+text = "if (tooie_ap_silo_cost(rdram, ctx)) return;"

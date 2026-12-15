@@ -16751,6 +16751,7 @@ L_80800310:
 RECOMP_FUNC void func_80800000_sumole(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_silo_cost(rdram, ctx)) return;
     // 0x80800000: lwc1        $f4, 0x54($a0)
     ctx->f4.u32l = MEM_W(ctx->r4, 0X54);
     // 0x80800004: trunc.w.s   $f6, $f4

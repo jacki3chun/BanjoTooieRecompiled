@@ -7,6 +7,7 @@
 //   ap_log.cpp     the log, <data folder>/ap_checks.log and stderr
 
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "recomp.h"
@@ -68,6 +69,9 @@ struct SlotOptions {
 // come from them. clear_received_items goes back to the game's own counts.
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options);
 void clear_received_items();
+// Jamjars' silo costs in notes, by silo location (from the slot data's
+// jamjars_silo_costs; an empty map keeps the game's own costs).
+void set_silo_costs(const std::unordered_map<int64_t, int32_t>& costs);
 // Whether HAG-1's fight is open (the client decides from the goal).
 void set_hag1_open(bool open);
 // The locations given by an actor whose state is also an item (Jamjars' silos

@@ -146,6 +146,36 @@ void read_world_unlocks() {
     }
 }
 
+constexpr int64_t kFirstJamjarsSilo = 1230753, kLastJamjarsSilo = 1230776;  // their locations
+
+// Jamjars' silo costs: custom_bt_data's jamjars_silo_costs, keyed by the
+// silo's location id (as a string).
+void read_silo_costs() {
+    std::unordered_map<int64_t, int32_t> costs;
+    try {
+        const uintptr_t data = AP_GetSlotDataRaw(g_ap, "custom_bt_data");
+        if (AP_AccessSlotDataRawDictHasMember(g_ap, data, "jamjars_silo_costs")) {
+            const uintptr_t table = AP_AccessSlotDataRawDict(g_ap, data, "jamjars_silo_costs");
+            for (int64_t id = kFirstJamjarsSilo; id <= kLastJamjarsSilo; ++id) {
+                const std::string key = std::to_string(id);
+                if (AP_AccessSlotDataRawDictHasMember(g_ap, table, key.c_str())) {
+                    costs[id] = static_cast<int32_t>(AP_AccessSlotDataRawInt(g_ap, AP_AccessSlotDataRawDict(g_ap, table, key.c_str())));
+                }
+            }
+        }
+    } catch (...) {
+        costs.clear();
+    }
+    std::string text;
+    for (int64_t id = kFirstJamjarsSilo; id <= kLastJamjarsSilo; ++id) {
+        if (auto it = costs.find(id); it != costs.end()) {
+            text += (text.empty() ? "" : ", ") + std::to_string(id) + " " + std::to_string(it->second);
+        }
+    }
+    tooie::ap::log_line("silo costs (notes): %s", text.empty() ? "the game's own" : text.c_str());
+    tooie::ap::set_silo_costs(costs);
+}
+
 void check_world_unlocks() {
     std::vector<int64_t> ids;
     for (const WorldUnlock& w : g_world_unlocks) {
@@ -585,6 +615,7 @@ void update_session() {
             g_open_hag1 = slot_option("open_hag1", 1) != 0;
             tooie::ap::log_line("goal: %s", goal_text().c_str());
             read_world_unlocks();
+            read_silo_costs();
             {
                 std::string costs;
                 for (const WorldUnlock& w : g_world_unlocks) {

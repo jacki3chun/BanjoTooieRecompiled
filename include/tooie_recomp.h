@@ -117,6 +117,7 @@ int tooie_ap_cart_inventory(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_nest_collect(uint8_t* rdram, recomp_context* ctx);
 void tooie_ap_signpost_read(uint8_t* rdram, recomp_context* ctx);
 void tooie_ap_canary_constant(uint8_t* rdram, recomp_context* ctx);
+int tooie_ap_silo_cost(uint8_t* rdram, recomp_context* ctx);
 void tooie_ap_relic_requirement(uint8_t* rdram, recomp_context* ctx, int boss);
 int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, int silo);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
