@@ -49,6 +49,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -57,6 +59,7 @@
 #include "funcs.h"
 #include "recomp.h"
 #include "tooie_recomp.h"
+#include "ultramodern/ultramodern.hpp"
 
 namespace {
 
@@ -283,6 +286,17 @@ Spendable g_ice_keys_held{19};  // item 0x53
 constexpr int64_t kTicket = 1230922;
 constexpr int64_t kBean = 1230924;
 
+// One-time items: each one received takes effect once on each game file. What
+// was applied is kept next to the seed's save file (<save>.ap-applied: lines
+// of "file item count"), as the AP patch keeps it in its own save data.
+enum OneShot { kEggNest, kFeatherNest, kGoldenEggNest, kOneShotCount };
+constexpr int64_t kOneShotIds[kOneShotCount] = {1230806, 1230807, 1230805};
+constexpr const char* kOneShotNames[kOneShotCount] = {"Egg Nest", "Feather Nest", "Golden Egg Nest"};
+std::array<std::atomic<uint32_t>, kOneShotCount> g_oneshot_received{};
+std::array<std::array<uint32_t, kOneShotCount>, 3> g_applied{};
+std::filesystem::path g_applied_path;  // empty until read for this connection
+
+
 uint32_t rd8(uint8_t* rdram, uint32_t a) {
     return static_cast<uint8_t>(MEM_BU(0, static_cast<gpr>(static_cast<int32_t>(a))));
 }
@@ -450,6 +464,7 @@ namespace tooie::ap {
 bool is_applied_item(int64_t id) {
     return id == kHealthUp || id == kTicket || id == kBean || id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
            id == kTrebleClef || id == kNotes || id == kBassClef || id == kRelic ||
+           std::find(std::begin(kOneShotIds), std::end(kOneShotIds), id) != std::end(kOneShotIds) ||
            (id >= kFirstJinjo && id < kFirstJinjo + 9) || bit_items_by_id().count(id) != 0 ||
            std::any_of(std::begin(kProgressive), std::end(kProgressive),
                        [id](const Progressive& p) { return p.id == id; });
@@ -485,7 +500,11 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
         }
     }
 
+    std::array<uint32_t, kOneShotCount> one_shots{};
     for (int64_t id : expanded) {
+        for (unsigned i = 0; i < kOneShotCount; ++i) {
+            if (id == kOneShotIds[i]) ++one_shots[i];
+        }
         if (id == kHealthUp) ++health_ups;
         else if (id == kTicket) ++tickets;
         else if (id == kBean) ++beans;
@@ -509,6 +528,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
             bits.push_back(static_cast<uint16_t>(it->second->byte * 8U + it->second->bit));
         }
     }
+    for (unsigned i = 0; i < kOneShotCount; ++i) g_oneshot_received[i].store(one_shots[i], std::memory_order_relaxed);
     g_jiggies.store(jiggies, std::memory_order_relaxed);
     g_honeycombs.store(honeycombs, std::memory_order_relaxed);
     g_pages.store(pages, std::memory_order_relaxed);
@@ -617,6 +637,8 @@ void clear_received_items() {
     for (auto& c : g_signpost_checked) c.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
     g_hag1_open.store(false, std::memory_order_relaxed);
+    for (auto& c : g_oneshot_received) c.store(0, std::memory_order_relaxed);
+    g_applied_path.clear();
 }
 
 void set_hag1_open(bool open) {
@@ -721,6 +743,96 @@ void set_silo_costs(const std::unordered_map<int64_t, int32_t>& costs) {
     g_silo_costs = costs;
 }
 
+std::filesystem::path applied_file() {
+    std::filesystem::path p = ultramodern::get_save_file_path();
+    if (p.empty()) return {};
+    p.replace_extension(".ap-applied");
+    return p;
+}
+
+void load_applied() {
+    g_applied = {};
+    g_applied_path = applied_file();
+    std::ifstream in(g_applied_path);
+    unsigned file = 0, item = 0, count = 0;
+    while (in >> file >> item >> count) {
+        if (file < 3 && item < kOneShotCount) g_applied[file][item] = count;
+    }
+}
+
+void save_applied() {
+    if (g_applied_path.empty()) return;
+    std::ofstream out(g_applied_path, std::ios::trunc);
+    for (unsigned f = 0; f < 3; ++f) {
+        for (unsigned i = 0; i < kOneShotCount; ++i) {
+            if (g_applied[f][i] != 0) out << f << ' ' << i << ' ' << g_applied[f][i] << '\n';
+        }
+    }
+}
+
+// A nest, as the AP patch gives one: ammo to the owned kind that is least full
+// (count / maximum), by func_800D175C(0x40 + kind, amount).
+void give_nest(uint8_t* rdram, recomp_context* ctx, uint32_t block, bool feathers) {
+    const uint32_t b19 = rd8(rdram, block + 0x19U), b1a = rd8(rdram, block + 0x1AU);
+    const uint32_t b1c = rd8(rdram, block + 0x1CU), b1e = rd8(rdram, block + 0x1EU);
+    struct Kind { uint32_t kind; bool owned; uint32_t amount; };
+    const Kind eggs[] = {{0, true, 20}, {1, ((b1e >> 6) & 1U) != 0, 10}, {3, ((b1e >> 1) & 1U) != 0, 10},
+                         {2, ((b1e >> 2) & 1U) != 0, 10}, {4, ((b1e >> 4) & 1U) != 0, 1}};
+    const Kind plumes[] = {{6, (((b19 >> 6) | (b1c >> 3)) & 1U) != 0, 20}, {7, ((b1a >> 7) & 1U) != 0, 2}};
+    const Kind* kinds = feathers ? plumes : eggs;
+    const size_t n = feathers ? std::size(plumes) : std::size(eggs);
+    const uint32_t counts = rd32(rdram, 0x8012B250U);
+    float best = 2.0f;
+    const Kind* pick = nullptr;
+    for (size_t i = 0; i < n; ++i) {
+        if (!kinds[i].owned) continue;
+        const uint32_t k = kinds[i].kind;
+        const uint32_t have = (rd16(rdram, counts + 2U * k) ^ rd16(rdram, 0x800D1A04U + 8U * k)) & 0xFFFFU;
+        const uint32_t most = rd16(rdram, 0x8011AF52U + 4U * k);
+        const float ratio = static_cast<float>(have) / static_cast<float>(most == 0 ? 1U : most);
+        if (ratio < best) {
+            best = ratio;
+            pick = &kinds[i];
+        }
+    }
+    if (pick == nullptr) return;
+    const recomp_context saved = *ctx;
+    ctx->r4 = 0x40U + pick->kind;
+    ctx->r5 = pick->amount;
+    func_800D175C(rdram, ctx);
+    *ctx = saved;
+    tooie::ap::log_line("%s: %u of ammo kind %u", feathers ? "Feather Nest" : "Egg Nest", pick->amount, pick->kind);
+}
+
+// One received one-time item a frame takes effect on the loaded file.
+void apply_one_shots(uint8_t* rdram, recomp_context* ctx, uint32_t block) {
+    const uint32_t file = rd8(rdram, kSaveSlot);
+    if (file >= 3) return;
+    if (g_applied_path.empty()) load_applied();
+    for (unsigned i = 0; i < kOneShotCount; ++i) {
+        const uint32_t received = g_oneshot_received[i].load(std::memory_order_relaxed);
+        uint32_t& applied = g_applied[file][i];
+        if (applied >= received) continue;
+        if (i == kGoldenEggNest) {
+            // As the patch: once for any number of new ones (func_800F7C0C(0,
+            // 0x5F, 60.0)).
+            const recomp_context saved = *ctx;
+            ctx->r4 = 0;
+            ctx->r5 = 0x5F;
+            ctx->r6 = 0x42700000U;
+            func_800F7C0C(rdram, ctx);
+            *ctx = saved;
+            tooie::ap::log_line("Golden Egg Nest");
+            applied = received;
+        } else {
+            give_nest(rdram, ctx, block, i == kFeatherNest);
+            ++applied;
+        }
+        save_applied();
+        return;
+    }
+}
+
 void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     if (!g_active.load(std::memory_order_acquire)) {
         return;
@@ -758,6 +870,7 @@ void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
         }
     }
     sync_inventory(rdram, block);
+    apply_one_shots(rdram, ctx, block);
     if (g_hag1_open.load(std::memory_order_relaxed)) {
         const uint8_t v = static_cast<uint8_t>(rd8(rdram, block + kHag1OpenByte));
         if ((v & kHag1OpenMask) == 0) wr8(rdram, block + kHag1OpenByte, static_cast<uint8_t>(v | kHag1OpenMask));
