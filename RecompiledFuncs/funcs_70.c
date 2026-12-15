@@ -16803,6 +16803,7 @@ L_80800148:
 RECOMP_FUNC void func_8080015C_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_travel_destination(rdram, ctx, 1)) return;
     // 0x8080015C: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800160: sw          $ra, 0x14($sp)
@@ -17464,6 +17465,7 @@ L_808004B0:
 RECOMP_FUNC void func_808004C0_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(1)) { func_808004C0_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808004C0: addiu       $sp, $sp, -0x40
     ctx->r29 = ADD32(ctx->r29, -0X40);
     // 0x808004C4: sw          $ra, 0x24($sp)
@@ -18228,6 +18230,7 @@ L_8080086C:
 RECOMP_FUNC void func_8080087C_chsilo(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(1)) { func_8080087C_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080087C: addiu       $sp, $sp, -0x30
     ctx->r29 = ADD32(ctx->r29, -0X30);
     // 0x80800880: sw          $s0, 0x18($sp)

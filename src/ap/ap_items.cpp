@@ -97,7 +97,7 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3 };
+enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4 };
 
 struct Split {
     int64_t location;
@@ -183,6 +183,14 @@ constexpr uint32_t kHealthByte = 0x98U;
 constexpr uint32_t kHealthShift = 2;
 std::array<std::atomic<bool>, kHoneyBCount> g_honeyb_checked{};
 std::atomic<bool> g_honeyb_managed{false};
+// Isle o' Hags' silos and the warp pads, when the seed randomizes them: their
+// tags are split locations, and their bits are managed (kept as received).
+std::atomic<bool> g_silos_split{false};
+std::atomic<bool> g_warps_split{false};
+constexpr int64_t kFirstIohSiloLocation = 1231550, kLastIohSiloLocation = 1231556;
+constexpr int64_t kFirstWarpLocation = 1231557, kLastWarpLocation = 1231595;
+constexpr int64_t kFirstIohSiloItem = 1230870, kLastIohSiloItem = 1230876;
+constexpr int64_t kFirstWarpItem = 1230877, kLastWarpItem = 1230915;
 std::atomic<uint32_t> g_health_ups{0};
 
 // HAG-1's fight open: block byte 0x6E bit 3 (the AP patch's item 110).
@@ -377,6 +385,8 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_beans_held.received.store(beans, std::memory_order_relaxed);
     g_health_ups.store(health_ups, std::memory_order_relaxed);
     g_honeyb_managed.store(options.honeyb_rewards, std::memory_order_relaxed);
+    g_silos_split.store(options.randomize_silos, std::memory_order_relaxed);
+    g_warps_split.store(options.randomize_warp_pads, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
     std::array<bool, kFlagCount> managed{};
@@ -384,6 +394,12 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
         if (int b = bit_of(id); b >= 0) managed[static_cast<size_t>(b)] = true;
     };
     for (int64_t id : kManagedBtMoves) manage(id);
+    if (options.randomize_silos) {
+        for (int64_t id = kFirstIohSiloItem; id <= kLastIohSiloItem; ++id) manage(id);
+    }
+    if (options.randomize_warp_pads) {
+        for (int64_t id = kFirstWarpItem; id <= kLastWarpItem; ++id) manage(id);
+    }
     if (options.randomize_bt_moves || options.randomize_bk_moves != kBkNone) manage(kBlueEggs);
     if (options.randomize_bk_moves != kBkNone) {
         for (int64_t id : kBkMoves) {
@@ -423,6 +439,8 @@ void clear_received_items() {
     for (auto& c : g_split_checked) c.store(false, std::memory_order_relaxed);
     for (auto& c : g_honeyb_checked) c.store(false, std::memory_order_relaxed);
     g_honeyb_managed.store(false, std::memory_order_relaxed);
+    g_silos_split.store(false, std::memory_order_relaxed);
+    g_warps_split.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
     g_hag1_open.store(false, std::memory_order_relaxed);
 }
@@ -577,10 +595,20 @@ extern "C" int tooie_ap_extra_health(uint8_t* rdram, recomp_context* ctx, int en
 }
 
 namespace {
-// The split location whose item is this block bit, or -1.
+bool split_enabled(const Split& s) {
+    if (s.location >= kFirstIohSiloLocation && s.location <= kLastIohSiloLocation) {
+        return g_silos_split.load(std::memory_order_relaxed);
+    }
+    if (s.location >= kFirstWarpLocation && s.location <= kLastWarpLocation) {
+        return g_warps_split.load(std::memory_order_relaxed);
+    }
+    return true;
+}
+// The split location whose item is this block bit, or -1 (also when the seed
+// doesn't split it: then the bit is the vanilla game's).
 int split_of_bit(int32_t bit) {
     for (size_t i = 0; i < kSplitCount; ++i) {
-        if (kSplits[i].byte * 8 + kSplits[i].bit == bit) return static_cast<int>(i);
+        if (kSplits[i].byte * 8 + kSplits[i].bit == bit) return split_enabled(kSplits[i]) ? static_cast<int>(i) : -1;
     }
     return -1;
 }
@@ -621,3 +649,40 @@ extern "C" int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx) {
     std::lock_guard<std::mutex> lock(g_bits_mutex);
     return g_managed[static_cast<size_t>(bit)] ? 1 : 0;  // the server's to give
 }
+
+// Whether a warp pad or an Isle o' Hags silo may take the player to another:
+// func_80800064_chwarppad and func_8080015C_chsilo, on entry: a0 = the actor
+// the player stands on, a1 = the destination's number. When the seed
+// randomizes them, a destination is offered only if both its item and the
+// item of the one the player stands on were received (managed bits, so the
+// flag block holds exactly the items).
+extern "C" int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, int silo) {
+    if (!answering(rdram)) return 0;
+    if (!(silo ? g_silos_split : g_warps_split).load(std::memory_order_relaxed)) return 0;
+    const uint32_t actor = static_cast<uint32_t>(ctx->r4);
+    const int32_t dest = static_cast<int32_t>(ctx->r5);
+    int32_t own_flag, dest_flag;
+    bool self;
+    if (silo) {
+        const int32_t own = static_cast<int32_t>(rd32(rdram, actor + 0x6C) & 0x1FFU);
+        self = dest == own;
+        own_flag = own + 0x32C;
+        dest_flag = dest + 0x32C;
+    } else {
+        // The world's first pad flag is 0x3AC + 5 * world; a pad's own number
+        // counts from 0x33, a destination's from 1.
+        const int32_t world = static_cast<int32_t>(rd32(rdram, actor + 0x2C));
+        const int32_t own = static_cast<int32_t>((rd32(rdram, actor + 0x74) & 0xFFFFU) >> 7);
+        self = dest + 0x32 == own;
+        own_flag = 5 * world + own + 0x379;
+        dest_flag = 5 * world + dest + 0x3AB;
+    }
+    const uint32_t block = rd32(rdram, kFlagBlockPointer);
+    auto have = [&](int32_t flag) {
+        const int32_t b = block_bit_of_flag(flag);
+        return b >= 0 && ((rd8(rdram, block + static_cast<uint32_t>(b >> 3)) >> (b & 7)) & 1U) != 0;
+    };
+    ctx->r2 = (!self && have(own_flag) && have(dest_flag)) ? 1 : 0;
+    return 1;
+}
+

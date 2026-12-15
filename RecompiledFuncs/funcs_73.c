@@ -95,6 +95,7 @@ L_80800058:
 RECOMP_FUNC void func_80800064_chwarppad(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_travel_destination(rdram, ctx, 0)) return;
     // 0x80800064: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800068: sw          $ra, 0x14($sp)
@@ -666,6 +667,7 @@ L_80800364:
 RECOMP_FUNC void func_80800380_chwarppad(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(4)) { func_80800380_chwarppad(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800380: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800384: sw          $ra, 0x14($sp)
@@ -704,6 +706,7 @@ RECOMP_FUNC void func_80800380_chwarppad(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void func_808003B8_chwarppad(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(4)) { func_808003B8_chwarppad(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808003B8: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x808003BC: sw          $ra, 0x14($sp)

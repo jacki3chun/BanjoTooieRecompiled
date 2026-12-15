@@ -867,3 +867,36 @@ text = "if (tooie_ap_extra_health(rdram, ctx, 0)) return;"
 func = "gcextra_entrypoint_2"
 before_vram = 0x8080002C
 text = "if (tooie_ap_extra_health(rdram, ctx, 2)) return;"
+
+# Warp pads (scope 4) and Isle o' Hags' silos (scope 1): the tag is read and
+# written in scope; the destinations offered come from the items received.
+
+[[patches.hook]]
+func = "func_80800064_chwarppad"
+before_vram = 0x80800064
+text = "if (tooie_ap_travel_destination(rdram, ctx, 0)) return;"
+
+[[patches.hook]]
+func = "func_80800380_chwarppad"
+before_vram = 0x80800380
+text = "if (tooie_ap_scope_begin(4)) { func_80800380_chwarppad(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808003B8_chwarppad"
+before_vram = 0x808003B8
+text = "if (tooie_ap_scope_begin(4)) { func_808003B8_chwarppad(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_8080015C_chsilo"
+before_vram = 0x8080015C
+text = "if (tooie_ap_travel_destination(rdram, ctx, 1)) return;"
+
+[[patches.hook]]
+func = "func_8080087C_chsilo"
+before_vram = 0x8080087C
+text = "if (tooie_ap_scope_begin(1)) { func_8080087C_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808004C0_chsilo"
+before_vram = 0x808004C0
+text = "if (tooie_ap_scope_begin(1)) { func_808004C0_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"

@@ -44,6 +44,8 @@ struct SlotOptions {
     bool randomize_bt_moves = true;
     int64_t randomize_bk_moves = 0;  // 0 none, 1 McJiggy special, 2 all
     bool honeyb_rewards = true;      // Honey B gives checks, health comes as items
+    bool randomize_silos = false;     // Isle o' Hags' silos: tagging is a check, use is an item
+    bool randomize_warp_pads = false; // the same for the warp pads
 };
 
 // Items (ap_items.cpp). The client passes every item received so far, in

@@ -110,6 +110,8 @@ void tooie_ap_scope_end(void);
 // gcextra's entries 0 (read the extra health) and 2 (raise it), on entry:
 // nonzero when answered for Honey B (scope 3).
 int tooie_ap_extra_health(uint8_t* rdram, recomp_context* ctx, int entry);
+// Warp pads (silo 0) and Isle o' Hags' silos (silo 1): whether a destination is offered.
+int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, int silo);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);
 void tooie_rt64_push_player_root(uint8_t* rdram, recomp_context* ctx);

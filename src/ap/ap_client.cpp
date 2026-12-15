@@ -561,6 +561,8 @@ void update_session() {
             g_options.randomize_bt_moves = slot_option("randomize_bt_moves", 1) != 0;
             g_options.randomize_bk_moves = slot_option("randomize_bk_moves", 0);
             g_options.honeyb_rewards = slot_option("honeyb_rewards", 1) != 0;
+            g_options.randomize_silos = slot_option("randomize_silos", 0) != 0;
+            g_options.randomize_warp_pads = slot_option("randomize_warp_pads", 0) != 0;
             g_goal.goal = slot_option("victory_condition", kGoalHag1);
             g_goal.minigame_hunt_length = slot_option("minigame_hunt_length", -1);
             g_goal.boss_hunt_length = slot_option("boss_hunt_length", -1);
@@ -577,9 +579,10 @@ void update_session() {
                 tooie::ap::log_line("world costs (Jiggies): %s", costs.empty() ? "none (puzzles not skipped)" : costs.c_str());
             }
             tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld, "
-                                "honeyb_rewards %d",
+                                "honeyb_rewards %d, randomize_silos %d, randomize_warp_pads %d",
                                 g_options.randomize_jinjos, g_options.randomize_bt_moves,
-                                static_cast<long long>(g_options.randomize_bk_moves), g_options.honeyb_rewards);
+                                static_cast<long long>(g_options.randomize_bk_moves), g_options.honeyb_rewards,
+                                g_options.randomize_silos, g_options.randomize_warp_pads);
             g_items_published = false;
             set_status("Connected");
             set_menu_shown(false);
