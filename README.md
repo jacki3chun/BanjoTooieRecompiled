@@ -506,6 +506,12 @@ Astigmatic) is under the Apache License 2.0, in `assets/LuckiestGuy-LICENSE.txt`
 This fork replaced the menu font upstream uses, `Suplexmentary Comic NC.ttf`,
 which carries no license ("All rights reserved").
 
+The launcher wallpaper (`assets/menu.png`) and the menu icons
+(`assets/icons/*.svg`) were made for this fork, under the port's GPL-3.0: the
+wallpaper is drawn by `tools/make_wallpaper.py` and uses no game art, and the
+icons were redrawn from scratch. They replace the official Banjo-Tooie key art
+and the unlicensed icons the upstream port ships.
+
 ## Credits
 
 * [N64Recomp](https://github.com/N64Recomp/N64Recomp) by Wiseguy — the static
