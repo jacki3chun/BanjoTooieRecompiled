@@ -121,8 +121,19 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
     for (uint32_t i = 0; i < kFlagBlockSize; ++i) {
         flags[i] = static_cast<uint8_t>(rd8(rdram, block + i));
     }
-    g_map.store(static_cast<uint16_t>(MEM_HU(0, static_cast<gpr>(static_cast<int32_t>(kCurrentMap)))),
-                std::memory_order_relaxed);
+    const uint32_t map = static_cast<uint16_t>(MEM_HU(0, static_cast<gpr>(static_cast<int32_t>(kCurrentMap))));
+    g_map.store(map, std::memory_order_relaxed);
+    {
+        // Logged when either changes: which save file is played, and where.
+        static uint32_t last_slot = ~0U;
+        static uint32_t last_map = ~0U;
+        const uint32_t slot = rd8(rdram, kSaveSlot);
+        if (slot != last_slot || (map != last_map && slot < 3)) {
+            log_line("save slot %u, map 0x%03X", slot, map);
+            last_slot = slot;
+            last_map = map;
+        }
+    }
     g_hag1.store(rd8(rdram, kSaveSlot) < 3 && (flags[kHag1Byte] >> kHag1Bit) & 1U, std::memory_order_relaxed);
 
     if (!g_state.have_baseline) {

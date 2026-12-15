@@ -592,8 +592,7 @@ int32_t block_bit_of_flag(int32_t flag) {
 
 // func_800DA298 (read a game flag), on entry: a0 = flag.
 extern "C" int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx) {
-    (void)rdram;
-    if (g_scope == kScopeNone || !g_active.load(std::memory_order_acquire)) return 0;
+    if (g_scope == kScopeNone || !answering(rdram)) return 0;
     const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
     const int split = bit < 0 ? -1 : split_of_bit(bit);
     if (split < 0 || kSplits[static_cast<size_t>(split)].scope != g_scope) return 0;
@@ -602,16 +601,19 @@ extern "C" int tooie_ap_flag_read(uint8_t* rdram, recomp_context* ctx) {
 }
 
 // func_800DA3B8 (write a game flag), on entry: a0 = flag, a1 = value.
+// Only while a save file is played: the title screen's demos set every move to
+// play their recordings, and must be left alone. A split bit counts as its
+// location's check only when its giver writes it; written from anywhere else
+// it's an ordinary managed bit.
 extern "C" int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx) {
-    (void)rdram;
-    if (!g_active.load(std::memory_order_acquire)) return 0;
+    if (!answering(rdram)) return 0;
     const int32_t bit = block_bit_of_flag(static_cast<int32_t>(ctx->r4));
     if (bit < 0) return 0;
-    if (const int split = split_of_bit(bit); split >= 0 && static_cast<uint32_t>(ctx->r5) != 0) {
+    if (const int split = split_of_bit(bit);
+        split >= 0 && static_cast<uint32_t>(ctx->r5) != 0 && kSplits[static_cast<size_t>(split)].scope == g_scope) {
         const Split& s = kSplits[static_cast<size_t>(split)];
         if (!g_split_checked[static_cast<size_t>(split)].exchange(true)) {
-            tooie::ap::log_line("check: %s (location %lld, given%s)", s.name, static_cast<long long>(s.location),
-                                g_scope == s.scope ? "" : " outside its scope");
+            tooie::ap::log_line("check: %s (location %lld, given)", s.name, static_cast<long long>(s.location));
         }
         tooie::ap::queue_checks({s.location});
         return 1;
