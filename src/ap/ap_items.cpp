@@ -73,6 +73,12 @@ constexpr int64_t kCheatoPage = 1230513;
 constexpr int64_t kDoubloon = 1230514;
 constexpr int64_t kTrebleClef = 1230516;
 constexpr int64_t kIceKey = 1230799;
+// Chuffy, when the seed randomizes him: beating Old King Coal (chboilerboss
+// sets flag 0x86) is the location; the item is that flag outside the boss
+// (calling Chuffy at a station, chtimetable) and the train raised in Glitter
+// Gulch Mine (0x95, which Mumbo's Levitate sets in vanilla).
+constexpr int64_t kChuffy = 1230796;
+constexpr uint16_t kChuffyFreedBit = 0x86 - 0x28, kTrainRaisedBit = 0x95 - 0x28;
 // Stop 'n' Swop items that are flag bits: the two Mystery Eggs, and what
 // Heggy hatches from them (Breegull Bash, Homing Eggs). Always the server's:
 // a seed that doesn't randomize them still places them where they belong.
@@ -104,7 +110,7 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6 };
+enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6, kScopeBoiler = 7 };
 
 struct Split {
     int64_t location;
@@ -196,6 +202,7 @@ std::atomic<bool> g_honeyb_managed{false};
 std::atomic<bool> g_silos_split{false};
 std::atomic<bool> g_warps_split{false};
 std::atomic<bool> g_stations_split{false};
+std::atomic<bool> g_chuffy_split{false};
 constexpr int64_t kFirstStation = 1230790, kLastStation = 1230795;  // the same ids for locations and items
 constexpr int64_t kFirstIohSiloLocation = 1231550, kLastIohSiloLocation = 1231556;
 constexpr int64_t kFirstWarpLocation = 1231557, kLastWarpLocation = 1231595;
@@ -341,6 +348,8 @@ bool answering(uint8_t* rdram) {
     return g_active.load(std::memory_order_acquire) && rd8(rdram, kSaveSlot) < 3;
 }
 
+bool split_enabled(const Split& s);
+
 } // namespace
 
 namespace tooie::ap {
@@ -393,6 +402,12 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
         else if (id == kDoubloon) ++doubloons;
         else if (id == kNotes) notes += 5;
         else if (id == kIceKey) ++ice_keys;
+        else if (id == kChuffy) {
+            if (options.randomize_chuffy) {
+                bits.push_back(kChuffyFreedBit);
+                bits.push_back(kTrainRaisedBit);
+            }
+        }
         else if (id == kBassClef) notes += 10;
         else if (id == kTrebleClef) notes += 20;
         else if (id >= kFirstJinjo && id < kFirstJinjo + 9) ++jinjos[static_cast<size_t>(id - kFirstJinjo)];
@@ -416,6 +431,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_silos_split.store(options.randomize_silos, std::memory_order_relaxed);
     g_warps_split.store(options.randomize_warp_pads, std::memory_order_relaxed);
     g_stations_split.store(options.randomize_stations, std::memory_order_relaxed);
+    g_chuffy_split.store(options.randomize_chuffy, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
     std::array<bool, kFlagCount> managed{};
@@ -432,6 +448,10 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     }
     if (options.randomize_stations) {
         for (int64_t id = kFirstStation; id <= kLastStation; ++id) manage(id);
+    }
+    if (options.randomize_chuffy) {
+        managed[kChuffyFreedBit] = true;
+        managed[kTrainRaisedBit] = true;
     }
     if (options.randomize_bt_moves || options.randomize_bk_moves != kBkNone) manage(kBlueEggs);
     if (options.randomize_bk_moves != kBkNone) {
@@ -475,6 +495,7 @@ void clear_received_items() {
     g_silos_split.store(false, std::memory_order_relaxed);
     g_warps_split.store(false, std::memory_order_relaxed);
     g_stations_split.store(false, std::memory_order_relaxed);
+    g_chuffy_split.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
     g_hag1_open.store(false, std::memory_order_relaxed);
 }
@@ -494,6 +515,13 @@ const std::vector<int64_t>& split_locations() {
         return v;
     }();
     return ids;
+}
+
+bool location_is_split(int64_t id) {
+    for (const Split& s : kSplits) {
+        if (s.location == id) return split_enabled(s);
+    }
+    return false;
 }
 
 void set_split_checked(size_t index, bool checked) {
@@ -641,6 +669,7 @@ bool split_enabled(const Split& s) {
     if (s.location >= kFirstStation && s.location <= kLastStation) {
         return g_stations_split.load(std::memory_order_relaxed);
     }
+    if (s.location == kChuffy) return g_chuffy_split.load(std::memory_order_relaxed);
     return true;
 }
 // The split location whose item is this block bit, or -1 (also when the seed

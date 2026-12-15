@@ -389,6 +389,7 @@ RECOMP_FUNC void chboilerboss_entrypoint_3(uint8_t* rdram, recomp_context* ctx) 
 RECOMP_FUNC void func_80800030_chboilerboss(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(7)) { func_80800030_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800030: addiu       $sp, $sp, -0x48
     ctx->r29 = ADD32(ctx->r29, -0X48);
     // 0x80800034: sw          $ra, 0x1C($sp)
@@ -6671,6 +6672,7 @@ RECOMP_FUNC void func_80801EB4_chboilerboss(uint8_t* rdram, recomp_context* ctx)
 RECOMP_FUNC void func_80801F10_chboilerboss(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(7)) { func_80801F10_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80801F10: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80801F14: sw          $ra, 0x14($sp)
@@ -7388,6 +7390,7 @@ L_808022AC:
 RECOMP_FUNC void func_808022BC_chboilerboss(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(7)) { func_808022BC_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808022BC: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x808022C0: sw          $ra, 0x24($sp)

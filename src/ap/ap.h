@@ -47,6 +47,7 @@ struct SlotOptions {
     bool randomize_silos = false;     // Isle o' Hags' silos: tagging is a check, use is an item
     bool randomize_warp_pads = false; // the same for the warp pads
     bool randomize_stations = false;  // train switches: pressing is a check, the station an item
+    bool randomize_chuffy = false;    // beating Old King Coal is a check, Chuffy an item
 };
 
 // Items (ap_items.cpp). The client passes every item received so far, in
@@ -62,6 +63,9 @@ void set_hag1_open(bool open);
 // up to date from the server; ap_items.cpp marks one when it's given).
 const std::vector<int64_t>& split_locations();
 void set_split_checked(size_t index, bool checked);
+// Whether this flag location is split in this seed (its bit holds an item, and
+// the check is detected where the game gives it): the flag scan skips it.
+bool location_is_split(int64_t id);
 // Whether the port applies this item yet.
 bool is_applied_item(int64_t id);
 // Sets the flag-bit items in the flag block; once per game frame.

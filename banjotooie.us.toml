@@ -969,3 +969,20 @@ text = "tooie_ap_cart_event(rdram, ctx);"
 func = "func_800D1A04"
 before_vram = 0x800D1A04
 text = "if (tooie_ap_cart_inventory(rdram, ctx)) return;"
+
+# Old King Coal (scope 7): beating him is Chuffy's location.
+
+[[patches.hook]]
+func = "func_80800030_chboilerboss"
+before_vram = 0x80800030
+text = "if (tooie_ap_scope_begin(7)) { func_80800030_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80801F10_chboilerboss"
+before_vram = 0x80801F10
+text = "if (tooie_ap_scope_begin(7)) { func_80801F10_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808022BC_chboilerboss"
+before_vram = 0x808022BC
+text = "if (tooie_ap_scope_begin(7)) { func_808022BC_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }"

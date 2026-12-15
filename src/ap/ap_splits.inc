@@ -103,3 +103,7 @@
 // the flag answers whether the location is checked.
 { 1230956, 0x77, 5, "SM: Pink Mystery Egg", kScopeCart },
 { 1230957, 0x77, 3, "SM: Blue Mystery Egg", kScopeCart },
+
+// Chuffy: beating Old King Coal (chboilerboss) frees him; the item is the flag
+// outside the boss (with the train raised in GGM; see kChuffy).
+{ 1230796, 0x0B, 6, "GGM: Chuffy", kScopeBoiler },

@@ -88,7 +88,7 @@ std::atomic<bool> g_hag1{false};
 std::vector<int64_t> set_locations(const std::array<uint8_t, kFlagBlockSize>& flags) {
     std::vector<int64_t> ids;
     for (const Location& loc : kLocations) {
-        if (flags[loc.byte] & (1U << loc.bit)) ids.push_back(loc.id);
+        if ((flags[loc.byte] & (1U << loc.bit)) && !tooie::ap::location_is_split(loc.id)) ids.push_back(loc.id);
     }
     return ids;
 }
@@ -192,6 +192,7 @@ void on_frame(uint8_t* rdram, recomp_context* ctx) {
     std::vector<int64_t> ids;
     for (uint16_t i : found) {
         const Location& loc = kLocations[i];
+        if (location_is_split(loc.id)) continue;
         log_line("check: %s [%s] (location %u, flag byte 0x%02X bit %u)",
                  loc.name, loc.category, loc.id, loc.byte, loc.bit);
         ids.push_back(loc.id);
