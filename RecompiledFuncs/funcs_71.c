@@ -30351,6 +30351,7 @@ L_8080019C:
 RECOMP_FUNC void chswitch_entrypoint_3(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_3(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808001AC: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x808001B0: sw          $ra, 0x14($sp)
@@ -30413,6 +30414,7 @@ RECOMP_FUNC void chswitch_entrypoint_3(uint8_t* rdram, recomp_context* ctx) {
 RECOMP_FUNC void chswitch_entrypoint_4(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_4(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800204: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800208: sw          $ra, 0x1C($sp)
@@ -30667,6 +30669,7 @@ L_80800328:
 RECOMP_FUNC void chswitch_entrypoint_5(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_5(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800338: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x8080033C: sw          $s0, 0x18($sp)
@@ -30888,6 +30891,7 @@ L_80800434:
 RECOMP_FUNC void chswitch_entrypoint_6(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_6(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800444: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x80800448: sw          $ra, 0x1C($sp)
@@ -31250,6 +31254,7 @@ L_808005D8:
 RECOMP_FUNC void chswitch_entrypoint_7(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_7(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808005F4: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x808005F8: sw          $s0, 0x18($sp)
@@ -31527,6 +31532,7 @@ L_8080074C:
 RECOMP_FUNC void chswitch_entrypoint_10(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_10(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080075C: addiu       $sp, $sp, -0x40
     ctx->r29 = ADD32(ctx->r29, -0X40);
     // 0x80800760: sw          $s2, 0x20($sp)
@@ -32046,6 +32052,7 @@ L_808009B8:
 RECOMP_FUNC void chswitch_entrypoint_11(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_11(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808009C8: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x808009CC: sw          $ra, 0x1C($sp)
@@ -32281,6 +32288,7 @@ L_80800AC0:
 RECOMP_FUNC void chswitch_entrypoint_12(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_12(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800AD0: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800AD4: sw          $ra, 0x14($sp)
@@ -32379,6 +32387,7 @@ L_80800B30:
 RECOMP_FUNC void chswitch_entrypoint_13(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_13(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800B50: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x80800B54: sw          $ra, 0x1C($sp)
@@ -32781,6 +32790,7 @@ L_80800CF4:
 RECOMP_FUNC void chswitch_entrypoint_14(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_14(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800D04: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x80800D08: sw          $s0, 0x18($sp)

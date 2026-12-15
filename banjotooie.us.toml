@@ -900,3 +900,55 @@ text = "if (tooie_ap_scope_begin(1)) { func_8080087C_chsilo(rdram, ctx); tooie_a
 func = "func_808004C0_chsilo"
 before_vram = 0x808004C0
 text = "if (tooie_ap_scope_begin(1)) { func_808004C0_chsilo(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+# chswitch (scope 5): every switch's own code, train switches' included.
+
+[[patches.hook]]
+func = "chswitch_entrypoint_3"
+before_vram = 0x808001AC
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_3(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_4"
+before_vram = 0x80800204
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_4(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_5"
+before_vram = 0x80800338
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_5(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_6"
+before_vram = 0x80800444
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_6(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_7"
+before_vram = 0x808005F4
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_7(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_10"
+before_vram = 0x8080075C
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_10(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_11"
+before_vram = 0x808009C8
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_11(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_12"
+before_vram = 0x80800AD0
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_12(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_13"
+before_vram = 0x80800B50
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_13(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "chswitch_entrypoint_14"
+before_vram = 0x80800D04
+text = "if (tooie_ap_scope_begin(5)) { chswitch_entrypoint_14(rdram, ctx); tooie_ap_scope_end(); return; }"

@@ -97,7 +97,7 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4 };
+enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5 };
 
 struct Split {
     int64_t location;
@@ -187,6 +187,8 @@ std::atomic<bool> g_honeyb_managed{false};
 // tags are split locations, and their bits are managed (kept as received).
 std::atomic<bool> g_silos_split{false};
 std::atomic<bool> g_warps_split{false};
+std::atomic<bool> g_stations_split{false};
+constexpr int64_t kFirstStation = 1230790, kLastStation = 1230795;  // the same ids for locations and items
 constexpr int64_t kFirstIohSiloLocation = 1231550, kLastIohSiloLocation = 1231556;
 constexpr int64_t kFirstWarpLocation = 1231557, kLastWarpLocation = 1231595;
 constexpr int64_t kFirstIohSiloItem = 1230870, kLastIohSiloItem = 1230876;
@@ -387,6 +389,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_honeyb_managed.store(options.honeyb_rewards, std::memory_order_relaxed);
     g_silos_split.store(options.randomize_silos, std::memory_order_relaxed);
     g_warps_split.store(options.randomize_warp_pads, std::memory_order_relaxed);
+    g_stations_split.store(options.randomize_stations, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
     std::array<bool, kFlagCount> managed{};
@@ -399,6 +402,9 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     }
     if (options.randomize_warp_pads) {
         for (int64_t id = kFirstWarpItem; id <= kLastWarpItem; ++id) manage(id);
+    }
+    if (options.randomize_stations) {
+        for (int64_t id = kFirstStation; id <= kLastStation; ++id) manage(id);
     }
     if (options.randomize_bt_moves || options.randomize_bk_moves != kBkNone) manage(kBlueEggs);
     if (options.randomize_bk_moves != kBkNone) {
@@ -441,6 +447,7 @@ void clear_received_items() {
     g_honeyb_managed.store(false, std::memory_order_relaxed);
     g_silos_split.store(false, std::memory_order_relaxed);
     g_warps_split.store(false, std::memory_order_relaxed);
+    g_stations_split.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
     g_hag1_open.store(false, std::memory_order_relaxed);
 }
@@ -602,6 +609,9 @@ bool split_enabled(const Split& s) {
     if (s.location >= kFirstWarpLocation && s.location <= kLastWarpLocation) {
         return g_warps_split.load(std::memory_order_relaxed);
     }
+    if (s.location >= kFirstStation && s.location <= kLastStation) {
+        return g_stations_split.load(std::memory_order_relaxed);
+    }
     return true;
 }
 // The split location whose item is this block bit, or -1 (also when the seed
@@ -685,4 +695,5 @@ extern "C" int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, 
     ctx->r2 = (!self && have(own_flag) && have(dest_flag)) ? 1 : 0;
     return 1;
 }
+
 

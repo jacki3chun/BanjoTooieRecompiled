@@ -86,3 +86,13 @@
 { 1231593, 0x75, 0, "CCL: Central Cavern Warp Pad Tagged", kScopeWarp },
 { 1231594, 0x75, 4, "CK: Bottom of the Tower Warp Pad Tagged", kScopeWarp },
 { 1231595, 0x75, 5, "CK: Top of the Tower Warp Pad Tagged", kScopeWarp },
+
+// Train switches (randomize_stations): pressing one is its location, and the
+// station of the same name opens with its item. The bits are the items' (the
+// two Hailfire Peaks rows of the location table are swapped).
+{ 1230790, 0x27, 3, "GI Outside: Train Switch", kScopeSwitch },
+{ 1230791, 0x27, 4, "TDL: Train Switch", kScopeSwitch },
+{ 1230792, 0x35, 0, "HFP: Lava Side Train Switch", kScopeSwitch },
+{ 1230793, 0x34, 7, "HFP: Icy Side Train Switch", kScopeSwitch },
+{ 1230794, 0x7B, 3, "IoH: Train Switch", kScopeSwitch },
+{ 1230795, 0x0D, 6, "WW: Train Switch", kScopeSwitch },

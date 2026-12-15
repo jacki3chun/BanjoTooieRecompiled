@@ -46,6 +46,7 @@ struct SlotOptions {
     bool honeyb_rewards = true;      // Honey B gives checks, health comes as items
     bool randomize_silos = false;     // Isle o' Hags' silos: tagging is a check, use is an item
     bool randomize_warp_pads = false; // the same for the warp pads
+    bool randomize_stations = false;  // train switches: pressing is a check, the station an item
 };
 
 // Items (ap_items.cpp). The client passes every item received so far, in
