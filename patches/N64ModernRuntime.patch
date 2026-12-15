@@ -1,12 +1,17 @@
 diff --git a/librecomp/src/pi.cpp b/librecomp/src/pi.cpp
-index 43509ba..7b29062 100644
+index 43509ba..61bafc7 100644
 --- a/librecomp/src/pi.cpp
 +++ b/librecomp/src/pi.cpp
-@@ -240,8 +240,21 @@ void read_save_file() {
+@@ -240,8 +240,32 @@ void read_save_file() {
      }
  }
  
 +static ultramodern::SaveFileChooser save_file_chooser = nullptr;
++static std::atomic_bool choosing_save_file{false};
++
++bool ultramodern::is_choosing_save_file() {
++    return choosing_save_file.load();
++}
 +
 +void ultramodern::set_save_file_chooser(SaveFileChooser chooser) {
 +    save_file_chooser = chooser;
@@ -16,7 +21,13 @@ index 43509ba..7b29062 100644
 -    set_save_file_path(u8"", recomp::current_game_id());
 +    std::u8string subfolder;
 +    std::u8string name;
-+    if (save_file_chooser != nullptr && save_file_chooser(subfolder, name) && !name.empty()) {
++    bool chosen = false;
++    if (save_file_chooser != nullptr) {
++        choosing_save_file.store(true);
++        chosen = save_file_chooser(subfolder, name) && !name.empty();
++        choosing_save_file.store(false);
++    }
++    if (chosen) {
 +        set_save_file_path(subfolder, name);
 +    }
 +    else {
@@ -145,10 +156,10 @@ index 850689d..68f31a2 100644
              return true;
  
 diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
-index 46aea61..6700e93 100644
+index 46aea61..c8fb336 100644
 --- a/ultramodern/include/ultramodern/ultramodern.hpp
 +++ b/ultramodern/include/ultramodern/ultramodern.hpp
-@@ -40,6 +40,11 @@ void init_thread_cleanup();
+@@ -40,6 +40,14 @@ void init_thread_cleanup();
  
  // Saving
  void change_save_file(const std::u8string& subfolder, const std::u8string& name);
@@ -157,14 +168,30 @@ index 46aea61..6700e93 100644
 +// game's own save. It runs on the game thread and may block.
 +using SaveFileChooser = bool (*)(std::u8string& subfolder, std::u8string& name);
 +void set_save_file_chooser(SaveFileChooser chooser);
++// True while the game waits on the chooser: it draws no frames then, so the
++// screen is kept updating as before the game started.
++bool is_choosing_save_file();
  std::filesystem::path get_save_file_path();
  
  // Thread queues.
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..ae0ca9e 100644
+index 17d7a47..2c2c7d3 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
-@@ -339,9 +339,12 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -218,8 +218,10 @@ void vi_thread_func() {
+         }
+         total_vis = new_total_vis;
+ 
+-        // If the game hasn't started yet, set a dummy VI mode and origin.
+-        if (!ultramodern::is_game_started()) {
++        // If the game hasn't started yet (or waits for the save file to be
++        // chosen, drawing nothing), set a dummy VI mode and origin.
++        const bool drawing_dummy = !ultramodern::is_game_started() || ultramodern::is_choosing_save_file();
++        if (drawing_dummy) {
+             static bool odd = false;
+             set_dummy_vi(odd);
+             odd = !odd;
+@@ -339,9 +341,12 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
  
      auto old_config = ultramodern::renderer::get_graphics_config();
  
@@ -177,7 +204,7 @@ index 17d7a47..ae0ca9e 100644
      if (!renderer_context->valid()) {
          renderer_setup_result.store(renderer_context->get_setup_result());
          // Notify the caller thread that this thread is ready.
-@@ -354,9 +357,11 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -354,9 +359,11 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      }
  
      ultramodern::rsp::init();
@@ -189,7 +216,7 @@ index 17d7a47..ae0ca9e 100644
  
      while (!exited) {
          // Try to pull an action from the queue
-@@ -364,11 +369,6 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -364,11 +371,6 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
@@ -201,7 +228,7 @@ index 17d7a47..ae0ca9e 100644
                  ultramodern::measure_input_latency();
  
                  PTR(u64) displaylist = task_action->task.t.data_ptr;
-@@ -378,6 +378,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -378,6 +380,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
                  renderer_context->send_dl(&task_action->task);
                  [[maybe_unused]] auto renderer_end = std::chrono::high_resolution_clock::now();
  
@@ -212,7 +239,7 @@ index 17d7a47..ae0ca9e 100644
                  dp_complete();
                  // TODO hook the parsed event up to the actual parsing point when a callback is added to RT64.
                  ultramodern::extensions::on_displaylist_parsed(displaylist);
-@@ -565,7 +569,9 @@ extern "C" PTR(void) osViGetCurrentFramebuffer() {
+@@ -565,7 +571,9 @@ extern "C" PTR(void) osViGetCurrentFramebuffer() {
  void ultramodern::submit_rsp_task(RDRAM_ARG PTR(OSTask) task_) {
      OSTask* task = TO_PTR(OSTask, task_);
  

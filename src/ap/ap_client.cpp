@@ -261,7 +261,7 @@ void create_menu() {
     box->set_display(recompui::Display::Flex);
     box->set_flex_direction(recompui::FlexDirection::Column);
     box->set_padding(32.0f);
-    box->set_min_width(860.0f);
+    box->set_width(860.0f);
     box->set_border_width(4.0f);
     box->set_border_radius(16.0f);
     box->set_border_color(recompui::Color{255, 255, 255, 180});
@@ -278,7 +278,7 @@ void create_menu() {
         input->set_text(value);
         input->set_margin_top(8.0f);
         input->set_margin_bottom(20.0f);
-        input->set_min_width(800.0f);
+        input->set_width(100.0f, recompui::Unit::Percent);
         return input;
     };
     g_server_input = add_input("Server Address:Port", info.server, true);
