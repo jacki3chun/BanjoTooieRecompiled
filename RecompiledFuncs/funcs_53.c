@@ -26161,6 +26161,7 @@ L_808007EC:
     ctx->r2 = ADD32(ctx->r15, ctx->r24);
     // 0x8080080C: lw          $a0, 0x8($v0)
     ctx->r4 = MEM_W(ctx->r2, 0X8);
+    ctx->r5 = MEM_W(ctx->r2, 0X4); tooie_ap_zone_warp(rdram, ctx, 1); _gcgoto_entrypoint_1(rdram, ctx); goto after_44;
     // 0x80800810: jal         0x80087A58
     // 0x80800814: lw          $a1, 0x4($v0)
     ctx->r5 = MEM_W(ctx->r2, 0X4);

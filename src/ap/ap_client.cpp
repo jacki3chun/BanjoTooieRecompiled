@@ -7,6 +7,7 @@
 //
 // Received items go to ap_items.cpp, which applies them to the game.
 
+#include <json/value.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -174,6 +175,39 @@ void read_silo_costs() {
     }
     tooie::ap::log_line("silo costs (notes): %s", text.empty() ? "the game's own" : text.c_str());
     tooie::ap::set_silo_costs(costs);
+}
+
+// Shuffled loading zones: custom_bt_data's loading_zones, entrance -> where
+// it leads, by region name (the client's WORLD_MAP_ENTRANCES names).
+void read_loading_zones() {
+    static constexpr const char* kZoneNames[] = {
+        "Mayahem Temple", "Glitter Gulch Mine", "Witchyworld", "Jolly Roger's Lagoon - Town Center",
+        "Terrydactyland", "Outside Grunty Industries", "Hailfire Peaks", "Cloud Cuckooland", "Cauldron Keep",
+        "Targitzan's Really Sacred Chamber", "Inside Chuffy's Boiler", "Big Top Interior", "Davy Jones' Locker",
+        "Terry's Nest", "Repair Depot", "Chilli Billi Crater", "Chilly Willy Crater", "Mingy Jongo Skull",
+    };
+    std::vector<std::pair<std::string, std::string>> zones;
+    try {
+        const uintptr_t data = AP_GetSlotDataRaw(g_ap, "custom_bt_data");
+        if (AP_AccessSlotDataRawDictHasMember(g_ap, data, "loading_zones")) {
+            const uintptr_t table = AP_AccessSlotDataRawDict(g_ap, data, "loading_zones");
+            for (const char* name : kZoneNames) {
+                if (AP_AccessSlotDataRawDictHasMember(g_ap, table, name)) {
+                    // A JSON value (not AP_AccessSlotDataRawString, whose text is a temporary's).
+                    const auto* value = reinterpret_cast<const Json::Value*>(AP_AccessSlotDataRawDict(g_ap, table, name));
+                    zones.emplace_back(name, value->asString());
+                }
+            }
+        }
+    } catch (...) {
+        zones.clear();
+    }
+    std::string text;
+    for (const auto& [from, to] : zones) {
+        if (from != to) text += (text.empty() ? "" : "; ") + from + " -> " + to;
+    }
+    tooie::ap::log_line("loading zones: %s", text.empty() ? "as in the game" : text.c_str());
+    tooie::ap::set_loading_zones(zones);
 }
 
 void check_world_unlocks() {
@@ -616,6 +650,7 @@ void update_session() {
             tooie::ap::log_line("goal: %s", goal_text().c_str());
             read_world_unlocks();
             read_silo_costs();
+            read_loading_zones();
             {
                 std::string costs;
                 for (const WorldUnlock& w : g_world_unlocks) {

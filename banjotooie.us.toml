@@ -1071,3 +1071,17 @@ text = "tooie_ap_relic_requirement(rdram, ctx, 1);"
 func = "func_80800000_sumole"
 before_vram = 0x80800000
 text = "if (tooie_ap_silo_cost(rdram, ctx)) return;"
+
+# Shuffled loading zones (randomize_world_entrance_loading_zones,
+# randomize_boss_loading_zones): the AP patch's exit table, at the two warps it
+# hooks.
+
+[[patches.hook]]
+func = "gcsectionskip_entrypoint_1"
+before_vram = 0x808004F0
+text = "if (tooie_ap_zone_warp(rdram, ctx, 0)) { ctx->r2 = 0; goto L_80800D2C; }"
+
+[[patches.hook]]
+func = "func_808004DC_chbubbleelevator"
+before_vram = 0x80800810
+text = "ctx->r5 = MEM_W(ctx->r2, 0X4); tooie_ap_zone_warp(rdram, ctx, 1); _gcgoto_entrypoint_1(rdram, ctx); goto after_44;"

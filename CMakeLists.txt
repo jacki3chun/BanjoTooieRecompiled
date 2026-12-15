@@ -317,6 +317,9 @@ if (WIN32 AND TARGET mbedcrypto AND CMAKE_C_COMPILER_ID MATCHES "Clang")
     target_compile_options(mbedcrypto PRIVATE -maes -mpclmul -msse2 /FIintrin.h)
 endif()
 target_include_directories(BanjoTooieRecompiled PRIVATE ${CMAKE_SOURCE_DIR}/lib/APCpp)
+# jsoncpp, for slot data strings: AP_AccessSlotDataRawString returns a pointer
+# into a temporary.
+target_include_directories(BanjoTooieRecompiled PRIVATE ${CMAKE_SOURCE_DIR}/lib/APCpp/jsoncpp/include)
 
 target_link_libraries(BanjoTooieRecompiled PRIVATE
     RecompiledFuncs

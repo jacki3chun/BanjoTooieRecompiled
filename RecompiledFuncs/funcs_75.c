@@ -35414,6 +35414,7 @@ L_808004C0:
     // 0x808004EC: or          $v0, $zero, $zero
     ctx->r2 = 0 | 0;
 L_808004F0:
+    if (tooie_ap_zone_warp(rdram, ctx, 0)) { ctx->r2 = 0; goto L_80800D2C; }
     // 0x808004F0: lw          $t9, 0x3C($sp)
     ctx->r25 = MEM_W(ctx->r29, 0X3C);
     // 0x808004F4: addiu       $v0, $zero, 0xB

@@ -653,6 +653,69 @@ void set_split_checked(size_t index, bool checked) {
     else if (n - kNestCount < kSignpostCount) g_signpost_checked[n - kNestCount].store(checked, std::memory_order_relaxed);
 }
 
+// Shuffled loading zones, as the AP patch's exit table (the client's
+// apply_zone_warps): on map on_map, a warp to og_map at exit og_exit goes to
+// to_map at exit to_exit instead, if the player has the moves it needs.
+struct ZoneEntrance {
+    const char* name;
+    uint16_t map;
+    uint8_t entrance;
+    uint8_t exit;
+    uint16_t exit_map;
+    int64_t access[2];         // silo locations of the moves needed to enter
+    int64_t reverse_access[2];
+};
+constexpr ZoneEntrance kZoneEntrances[] = {
+    {"Mayahem Temple", 0xB8, 10, 2, 0x14F, {}, {}},
+    {"Glitter Gulch Mine", 0xC7, 17, 2, 0x152, {}, {}},
+    {"Witchyworld", 0xD6, 18, 2, 0x154, {}, {}},
+    {"Jolly Roger's Lagoon - Town Center", 0x1A7, 3, 5, 0x155, {}, {}},
+    {"Terrydactyland", 0x112, 23, 2, 0x15A, {}, {}},
+    {"Outside Grunty Industries", 0x100, 9, 2, 0x15C, {}, {}},
+    {"Hailfire Peaks", 0x127, 21, 6, 0x155, {}, {}},
+    {"Cloud Cuckooland", 0x136, 20, 5, 0x15A, {}, {}},
+    {"Cauldron Keep", 0x15D, 1, 3, 0x15C, {}, {}},
+    {"Targitzan's Really Sacred Chamber", 0x17A, 1, 2, 0x178, {1230754}, {1230754}},  // Breegull Blaster
+    {"Inside Chuffy's Boiler", 0x0D1, 1, 2, 0x0D0, {}, {}},
+    {"Big Top Interior", 0x0F9, 1, 3, 0x0D6, {}, {}},
+    {"Davy Jones' Locker", 0x0FC, 1, 0x28, 0x1A9, {1230759, 1230766}, {}},  // Grenade Eggs, Sub-Aqua Aiming
+    {"Terry's Nest", 0x113, 5, 0x14, 0x112, {}, {}},
+    {"Repair Depot", 0x110, 1, 3, 0x10F, {1230759}, {}},  // Grenade Eggs
+    {"Chilli Billi Crater", 0x12B, 1, 0x16, 0x127, {1230763}, {}},  // Ice Eggs
+    {"Chilly Willy Crater", 0x12C, 1, 0x0C, 0x128, {}, {}},
+    {"Mingy Jongo Skull", 0x13F, 1, 0x09, 0x136, {}, {}},
+};
+struct ZoneWarp {
+    uint16_t on_map, og_map, to_map;
+    uint8_t og_exit, to_exit;
+    const int64_t* access;  // 2 silo locations, 0 = none
+};
+std::mutex g_zones_mutex;
+std::vector<ZoneWarp> g_zone_warps;
+
+const ZoneEntrance* zone_entrance(const std::string& name) {
+    for (const ZoneEntrance& z : kZoneEntrances) {
+        if (name == z.name) return &z;
+    }
+    return nullptr;
+}
+
+void set_loading_zones(const std::vector<std::pair<std::string, std::string>>& zones) {
+    std::vector<ZoneWarp> warps;
+    for (const auto& [from, to] : zones) {
+        const ZoneEntrance* o = zone_entrance(from);
+        const ZoneEntrance* n = zone_entrance(to);
+        if (o == nullptr || n == nullptr) continue;
+        warps.push_back({o->exit_map, o->map, n->map, o->entrance, n->entrance, n->access});
+        warps.push_back({n->map, n->exit_map, o->exit_map, n->exit, o->exit, o->reverse_access});
+        if (o->map == 0xC7) {  // GGM's second entrance from Pine Grove
+            warps.push_back({o->exit_map, o->map, n->map, 16, n->entrance, n->access});
+        }
+    }
+    std::lock_guard<std::mutex> lock(g_zones_mutex);
+    g_zone_warps = std::move(warps);
+}
+
 void set_silo_costs(const std::unordered_map<int64_t, int32_t>& costs) {
     std::lock_guard<std::mutex> lock(g_silo_costs_mutex);
     g_silo_costs = costs;
@@ -1058,3 +1121,47 @@ extern "C" int tooie_ap_silo_cost(uint8_t* rdram, recomp_context* ctx) {
     return 1;
 }
 
+// A map change (where = 0: gcsectionskip's warp, map and exit in the words at
+// sp + 0x34 and sp + 0x38; where = 1: the bubble elevator's call to
+// gcgoto, map a0 and exit a1): sends a shuffled loading zone where the seed
+// says. Nonzero: blocked, a move the destination needs is missing.
+extern "C" int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where) {
+    if (!answering(rdram)) return 0;
+    const uint32_t sp = static_cast<uint32_t>(ctx->r29);
+    uint32_t map = where == 0 ? (rd32(rdram, sp + 0x34U) & 0xFFFFU) : (static_cast<uint32_t>(ctx->r4) & 0xFFFFU);
+    uint32_t exit = where == 0 ? (rd32(rdram, sp + 0x38U) & 0xFFFFU) : (static_cast<uint32_t>(ctx->r5) & 0xFFFFU);
+    const uint32_t current = rd16(rdram, 0x8012B402U);
+    std::lock_guard<std::mutex> lock(tooie::ap::g_zones_mutex);
+    for (const tooie::ap::ZoneWarp& w : tooie::ap::g_zone_warps) {
+        if (w.on_map != current || w.og_map != map || w.og_exit != exit) continue;
+        // As the patch: Terry's Nest's own warps are left alone in mode 10.
+        const uint32_t key = (map << 8) | exit;
+        if ((key == 0x11305U || key == 0x11214U || key == 0x11302U || key == 0x11604U) && rd16(rdram, 0x801354E2U) == 10) {
+            return 0;
+        }
+        const uint32_t block = rd32(rdram, kFlagBlockPointer);
+        for (int i = 0; i < 2; ++i) {
+            const int64_t need = w.access[i];
+            if (need == 0) continue;
+            for (const Split& sp_row : kSplits) {
+                if (sp_row.location != need) continue;
+                if ((rd8(rdram, block + sp_row.byte) & (1U << sp_row.bit)) == 0) {
+                    tooie::ap::log_line("loading zone: map 0x%03X exit %u needs a move (location %lld); blocked", w.to_map, w.to_exit, static_cast<long long>(need));
+                    return 1;
+                }
+            }
+        }
+        tooie::ap::log_line("loading zone: map 0x%03X exit %u -> map 0x%03X exit %u", map, exit, w.to_map, w.to_exit);
+        map = w.to_map;
+        exit = w.to_exit;
+        if (where == 0) {
+            MEM_W(0x34, static_cast<gpr>(static_cast<int32_t>(sp))) = static_cast<int32_t>(map);
+            MEM_W(0x38, static_cast<gpr>(static_cast<int32_t>(sp))) = static_cast<int32_t>(exit);
+        } else {
+            ctx->r4 = map;
+            ctx->r5 = exit;
+        }
+        return 0;
+    }
+    return 0;
+}

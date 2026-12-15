@@ -7,6 +7,7 @@
 //   ap_log.cpp     the log, <data folder>/ap_checks.log and stderr
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -72,6 +73,9 @@ void clear_received_items();
 // Jamjars' silo costs in notes, by silo location (from the slot data's
 // jamjars_silo_costs; an empty map keeps the game's own costs).
 void set_silo_costs(const std::unordered_map<int64_t, int32_t>& costs);
+// Shuffled loading zones: custom_bt_data's loading_zones, as pairs of
+// (entrance, where it now leads), by the apworld's region names.
+void set_loading_zones(const std::vector<std::pair<std::string, std::string>>& zones);
 // Whether HAG-1's fight is open (the client decides from the goal).
 void set_hag1_open(bool open);
 // The locations given by an actor whose state is also an item (Jamjars' silos
