@@ -26,7 +26,7 @@ at [jacki3chun/Archipelago-BanjoTooie](https://github.com/jacki3chun/Archipelago
 game is **"Banjo-Tooie Recompiled"**: separate from the original "Banjo-Tooie" world, which is for
 the patched ROM.
 
-**Status: release candidate (`ap-v0.1.0-rc1`).** Every location and shuffle of an "allsanity"
+**Status: release candidate (`ap-v0.1.0-rc2`).** Every location and shuffle of an "allsanity"
 seed is supported, but no full playthrough has been finished yet: please report what you find.
 After [Playing with Archipelago](#playing-with-archipelago), this README describes the port as
 inherited from upstream.
