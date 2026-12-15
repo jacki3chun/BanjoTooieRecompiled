@@ -1000,3 +1000,67 @@ text = "if (tooie_ap_nest_collect(rdram, ctx)) return;"
 func = "func_80800274_chsignpost"
 before_vram = 0x80800274
 text = "tooie_ap_signpost_read(rdram, ctx);"
+
+# Green relics (randomize_green_relics): scope 8 the relic statues, scope 9
+# the temple lobby door; the boss door gets the seed's requirements.
+# Easy Canary Mary: her races' 3.0 constant becomes 6.0.
+
+[[patches.hook]]
+func = "func_8080000C_chjadestatue"
+before_vram = 0x8080000C
+text = "if (tooie_ap_scope_begin(8)) { func_8080000C_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800098_chjadestatue"
+before_vram = 0x80800098
+text = "if (tooie_ap_scope_begin(8)) { func_80800098_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800104_chjadestatue"
+before_vram = 0x80800104
+text = "if (tooie_ap_scope_begin(8)) { func_80800104_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800140_chjadestatue"
+before_vram = 0x80800140
+text = "if (tooie_ap_scope_begin(8)) { func_80800140_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808001C0_chjadestatue"
+before_vram = 0x808001C0
+text = "if (tooie_ap_scope_begin(8)) { func_808001C0_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_8080026C_chjadestatue"
+before_vram = 0x8080026C
+text = "if (tooie_ap_scope_begin(8)) { func_8080026C_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_808002A4_chjadestatue"
+before_vram = 0x808002A4
+text = "if (tooie_ap_scope_begin(8)) { func_808002A4_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_8080000C_chtemplelobbydoor"
+before_vram = 0x8080000C
+text = "if (tooie_ap_scope_begin(9)) { func_8080000C_chtemplelobbydoor(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+[[patches.hook]]
+func = "func_80800F10_chclockworkmouse"
+before_vram = 0x80800F68
+text = "tooie_ap_canary_constant(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_8080115C_chhandcart"
+before_vram = 0x808011B4
+text = "tooie_ap_canary_constant(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_8080000C_chtemplebossdoor"
+before_vram = 0x8080004C
+text = "tooie_ap_relic_requirement(rdram, ctx, 0);"
+
+[[patches.hook]]
+func = "func_8080000C_chtemplebossdoor"
+before_vram = 0x80800054
+text = "tooie_ap_relic_requirement(rdram, ctx, 1);"

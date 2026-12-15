@@ -567,6 +567,16 @@ void update_session() {
             g_options.randomize_chuffy = slot_option("randomize_chuffy", 0) != 0;
             g_options.nestsanity = slot_option("nestsanity", 0) != 0;
             g_options.randomize_signposts = slot_option("randomize_signposts", 0) != 0;
+            g_options.tower_of_tragedy = slot_option("tower_of_tragedy", 1);
+            g_options.speed_up_minigames = slot_option("speed_up_minigames", 1) != 0;
+            g_options.easy_canary = slot_option("easy_canary", 1) != 0;
+            g_options.backdoors = slot_option("backdoors", 0) != 0;
+            g_options.open_gi_frontdoor = slot_option("open_gi_frontdoor", 0) != 0;
+            g_options.skip_klungo = slot_option("skip_klungo", 0) != 0;
+            g_options.auto_enable_cheats = slot_option("auto_enable_cheats", 0) != 0;
+            g_options.randomize_green_relics = slot_option("randomize_green_relics", 1) != 0;
+            g_options.relics_chamber = slot_option("green_relics_chamber_requirement", 10);
+            g_options.relics_boss = slot_option("green_relics_boss_requirement", 20);
             g_goal.goal = slot_option("victory_condition", kGoalHag1);
             g_goal.minigame_hunt_length = slot_option("minigame_hunt_length", -1);
             g_goal.boss_hunt_length = slot_option("boss_hunt_length", -1);
@@ -589,6 +599,13 @@ void update_session() {
                                 static_cast<long long>(g_options.randomize_bk_moves), g_options.honeyb_rewards,
                                 g_options.randomize_silos, g_options.randomize_warp_pads, g_options.randomize_stations, g_options.randomize_chuffy,
                                 g_options.nestsanity, g_options.randomize_signposts);
+            tooie::ap::log_line("options: tower_of_tragedy %lld, speed_up_minigames %d, easy_canary %d, backdoors %d, "
+                                "open_gi_frontdoor %d, skip_klungo %d, auto_enable_cheats %d, randomize_green_relics %d, "
+                                "relics %lld/%lld",
+                                static_cast<long long>(g_options.tower_of_tragedy), g_options.speed_up_minigames,
+                                g_options.easy_canary, g_options.backdoors, g_options.open_gi_frontdoor, g_options.skip_klungo,
+                                g_options.auto_enable_cheats, g_options.randomize_green_relics,
+                                static_cast<long long>(g_options.relics_chamber), static_cast<long long>(g_options.relics_boss));
             g_items_published = false;
             set_status("Connected");
             set_menu_shown(false);

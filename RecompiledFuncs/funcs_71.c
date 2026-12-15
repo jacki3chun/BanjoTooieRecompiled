@@ -33425,6 +33425,7 @@ RECOMP_FUNC void func_8080000C_chtemplebossdoor(uint8_t* rdram, recomp_context* 
 L_80800048:
     // 0x80800048: addiu       $t7, $zero, 0xA
     ctx->r15 = ADD32(0, 0XA);
+    tooie_ap_relic_requirement(rdram, ctx, 0);
     // 0x8080004C: b           L_8080005C
     // 0x80800050: sw          $t7, 0x2C($sp)
     MEM_W(0X2C, ctx->r29) = ctx->r15;
@@ -33432,6 +33433,7 @@ L_80800048:
     // 0x80800050: sw          $t7, 0x2C($sp)
     MEM_W(0X2C, ctx->r29) = ctx->r15;
 L_80800054:
+    tooie_ap_relic_requirement(rdram, ctx, 1);
     // 0x80800054: sw          $t8, 0x2C($sp)
     MEM_W(0X2C, ctx->r29) = ctx->r24;
     // 0x80800058: addiu       $v1, $zero, 0x2
@@ -34271,6 +34273,7 @@ RECOMP_FUNC void chtemplelobbydoor_entrypoint_0(uint8_t* rdram, recomp_context* 
 RECOMP_FUNC void func_8080000C_chtemplelobbydoor(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(9)) { func_8080000C_chtemplelobbydoor(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080000C: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x80800010: sw          $ra, 0x1C($sp)

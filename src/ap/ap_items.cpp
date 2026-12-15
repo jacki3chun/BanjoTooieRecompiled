@@ -112,7 +112,8 @@ constexpr BitItem kBitItems[] = {
 
 // kScopeAny: the giver isn't known, any write by the game is the check (and
 // reads stay the item's).
-enum Scope : int { kScopeAny = -1, kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6, kScopeBoiler = 7 };
+enum Scope : int { kScopeAny = -1, kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6, kScopeBoiler = 7,
+                   kScopeRelicStatue = 8, kScopeRelicLobby = 9 };
 
 struct Split {
     int64_t location;
@@ -195,6 +196,20 @@ std::array<std::atomic<bool>, kSplitCount> g_split_checked{};
 constexpr int64_t kHoneyBRewards[] = {1230997, 1230998, 1230999, 1231000, 1231001};
 constexpr size_t kHoneyBCount = std::size(kHoneyBRewards);
 constexpr int64_t kHealthUp = 1230916;
+constexpr int64_t kRelic = 1230923;
+constexpr uint32_t kKindRelics = 5;
+std::atomic<uint32_t> g_relics{0};
+// The options the original ROM patch applies to the game (see SlotOptions).
+std::atomic<bool> g_relics_randomized{false};
+std::atomic<int32_t> g_relics_chamber{10};
+std::atomic<int32_t> g_relics_boss{20};
+std::atomic<int32_t> g_tower_of_tragedy{0};
+std::atomic<bool> g_speed_up_minigames{false};
+std::atomic<bool> g_easy_canary{false};
+std::atomic<bool> g_backdoors{false};
+std::atomic<bool> g_gi_frontdoor{false};
+std::atomic<bool> g_skip_klungo{false};
+std::atomic<bool> g_auto_cheats{false};
 constexpr uint32_t kHealthByte = 0x98U;
 constexpr uint32_t kHealthShift = 2;
 std::array<std::atomic<bool>, kHoneyBCount> g_honeyb_checked{};
@@ -375,13 +390,62 @@ bool answering(uint8_t* rdram) {
 
 bool split_enabled(const Split& s);
 
+// The flags the original ROM patch sets on each file load for these options
+// (the same bits; it sets them once a load, these are kept set).
+struct OptionBit {
+    uint8_t byte;
+    uint8_t mask;
+};
+constexpr OptionBit kBackdoorBits[] = {{0x2B, 0x04}, {0x11, 0x08}, {0x2B, 0x10}, {0x28, 0x04}, {0x5E, 0x08}, {0x6D, 0x02}};
+constexpr OptionBit kSkipKlungoBits[] = {{0x5E, 0x03}};
+constexpr OptionBit kSpeedUpMinigameBits[] = {{0x06, 0xC0}, {0x10, 0x36}, {0x68, 0x03}};
+constexpr OptionBit kGiFrontdoorBits[] = {{0x30, 0x08}};
+constexpr uint32_t kTowerByte = 0x83;  // bit 0: done; bits 2-4: the round
+constexpr OptionBit kTowerSkipBits[] = {{0xAB, 0x7C}};
+
+void set_option_bits(uint8_t* rdram, uint32_t block, const char* option, const OptionBit* bits, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t v = static_cast<uint8_t>(rd8(rdram, block + bits[i].byte));
+        if ((v & bits[i].mask) != bits[i].mask) {
+            wr8(rdram, block + bits[i].byte, static_cast<uint8_t>(v | bits[i].mask));
+            tooie::ap::log_line("%s: flag byte 0x%02X |= 0x%02X", option, bits[i].byte, bits[i].mask);
+        }
+    }
+}
+
+void apply_option_flags(uint8_t* rdram, uint32_t block) {
+    if (g_backdoors.load(std::memory_order_relaxed)) set_option_bits(rdram, block, "backdoors", kBackdoorBits, std::size(kBackdoorBits));
+    if (g_skip_klungo.load(std::memory_order_relaxed)) set_option_bits(rdram, block, "skip_klungo", kSkipKlungoBits, std::size(kSkipKlungoBits));
+    if (g_speed_up_minigames.load(std::memory_order_relaxed)) {
+        set_option_bits(rdram, block, "speed_up_minigames", kSpeedUpMinigameBits, std::size(kSpeedUpMinigameBits));
+    }
+    if (g_gi_frontdoor.load(std::memory_order_relaxed)) set_option_bits(rdram, block, "open_gi_frontdoor", kGiFrontdoorBits, std::size(kGiFrontdoorBits));
+    // Tower of Tragedy: skipped (done, round 4) or started at round 3, until
+    // the player gets further.
+    if (const int32_t tot = g_tower_of_tragedy.load(std::memory_order_relaxed); tot != 0) {
+        const uint8_t v = static_cast<uint8_t>(rd8(rdram, block + kTowerByte));
+        if ((v & 1U) == 0) {
+            if (tot == 2) {
+                if (((v >> 2) & 7U) < 3) {
+                    wr8(rdram, block + kTowerByte, static_cast<uint8_t>((v & 0xE3U) | 0x0CU));
+                    tooie::ap::log_line("tower_of_tragedy: starts at round 3");
+                }
+            } else {
+                set_option_bits(rdram, block, "tower_of_tragedy", kTowerSkipBits, std::size(kTowerSkipBits));
+                wr8(rdram, block + kTowerByte, static_cast<uint8_t>((v & 0xE3U) | 0x10U | 1U));
+                tooie::ap::log_line("tower_of_tragedy: skipped");
+            }
+        }
+    }
+}
+
 } // namespace
 
 namespace tooie::ap {
 
 bool is_applied_item(int64_t id) {
     return id == kHealthUp || id == kTicket || id == kBean || id == kJiggy || id == kHoneycomb || id == kCheatoPage || id == kDoubloon ||
-           id == kTrebleClef || id == kNotes || id == kBassClef ||
+           id == kTrebleClef || id == kNotes || id == kBassClef || id == kRelic ||
            (id >= kFirstJinjo && id < kFirstJinjo + 9) || bit_items_by_id().count(id) != 0 ||
            std::any_of(std::begin(kProgressive), std::end(kProgressive),
                        [id](const Progressive& p) { return p.id == id; });
@@ -390,7 +454,7 @@ bool is_applied_item(int64_t id) {
 void set_received_items(const std::vector<int64_t>& items, const SlotOptions& options) {
     const bool jinjos_randomized = options.randomize_jinjos;
     uint32_t jiggies = 0, honeycombs = 0, pages = 0, doubloons = 0, notes = 0, tickets = 0, beans = 0, health_ups = 0,
-             ice_keys = 0;
+             ice_keys = 0, relics = 0;
     std::array<uint32_t, 9> jinjos{};
     std::vector<uint16_t> bits;
     const auto& by_id = bit_items_by_id();
@@ -427,6 +491,7 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
         else if (id == kDoubloon) ++doubloons;
         else if (id == kNotes) notes += 5;
         else if (id == kIceKey) ++ice_keys;
+        else if (id == kRelic) ++relics;
         else if (id == kChuffy) {
             if (options.randomize_chuffy) {
                 bits.push_back(kChuffyFreedBit);
@@ -458,6 +523,17 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_stations_split.store(options.randomize_stations, std::memory_order_relaxed);
     g_chuffy_split.store(options.randomize_chuffy, std::memory_order_relaxed);
     g_nestsanity.store(options.nestsanity, std::memory_order_relaxed);
+    g_relics.store(relics, std::memory_order_relaxed);
+    g_relics_randomized.store(options.randomize_green_relics, std::memory_order_relaxed);
+    g_relics_chamber.store(static_cast<int32_t>(options.relics_chamber), std::memory_order_relaxed);
+    g_relics_boss.store(static_cast<int32_t>(options.relics_boss), std::memory_order_relaxed);
+    g_tower_of_tragedy.store(static_cast<int32_t>(options.tower_of_tragedy), std::memory_order_relaxed);
+    g_speed_up_minigames.store(options.speed_up_minigames, std::memory_order_relaxed);
+    g_easy_canary.store(options.easy_canary, std::memory_order_relaxed);
+    g_backdoors.store(options.backdoors, std::memory_order_relaxed);
+    g_gi_frontdoor.store(options.open_gi_frontdoor, std::memory_order_relaxed);
+    g_skip_klungo.store(options.skip_klungo, std::memory_order_relaxed);
+    g_auto_cheats.store(options.auto_enable_cheats, std::memory_order_relaxed);
     g_signposts.store(options.randomize_signposts, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
@@ -525,6 +601,14 @@ void clear_received_items() {
     g_chuffy_split.store(false, std::memory_order_relaxed);
     g_nestsanity.store(false, std::memory_order_relaxed);
     g_signposts.store(false, std::memory_order_relaxed);
+    g_relics_randomized.store(false, std::memory_order_relaxed);
+    g_tower_of_tragedy.store(0, std::memory_order_relaxed);
+    g_speed_up_minigames.store(false, std::memory_order_relaxed);
+    g_easy_canary.store(false, std::memory_order_relaxed);
+    g_backdoors.store(false, std::memory_order_relaxed);
+    g_gi_frontdoor.store(false, std::memory_order_relaxed);
+    g_skip_klungo.store(false, std::memory_order_relaxed);
+    g_auto_cheats.store(false, std::memory_order_relaxed);
     for (auto& c : g_nest_checked) c.store(false, std::memory_order_relaxed);
     for (auto& c : g_signpost_checked) c.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
@@ -583,8 +667,16 @@ void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
         const uint8_t v = static_cast<uint8_t>(rd8(rdram, a));
         if ((v & mask) == 0) {
             wr8(rdram, a, static_cast<uint8_t>(v | mask));
+            // auto_enable_cheats: the Feather and Egg cheats are switched on
+            // when they're first received (byte 0x08 bits 4/5 -> 0xA1).
+            if (g_auto_cheats.load(std::memory_order_relaxed) && (flag == 0x08 * 8 + 4 || flag == 0x08 * 8 + 5)) {
+                const uint8_t on = static_cast<uint8_t>(rd8(rdram, block + 0xA1U));
+                wr8(rdram, block + 0xA1U, static_cast<uint8_t>(on | mask));
+                tooie::ap::log_line("auto_enable_cheats: cheat bit %u switched on", flag % 8U);
+            }
         }
     }
+    apply_option_flags(rdram, block);
     for (uint16_t flag : g_clear_bits) {
         const uint32_t a = block + flag / 8U;
         const uint8_t mask = static_cast<uint8_t>(1U << (flag % 8U));
@@ -637,6 +729,13 @@ extern "C" int tooie_ap_item_count(uint8_t* rdram, recomp_context* ctx) {
     case kKindCheatoPages: value = g_pages.load(std::memory_order_relaxed); break;
     case kKindNotes: value = g_notes.load(std::memory_order_relaxed); break;
     case kKindDoubloons: value = g_doubloons.load(std::memory_order_relaxed); break;
+    case kKindRelics:
+        // Randomized relics: the temple doors count those received. A relic
+        // statue disappears once its own location is collected, and the lobby
+        // door no longer reacts to the count (as the original ROM patch does).
+        if (!g_relics_randomized.load(std::memory_order_relaxed)) return 0;
+        value = (g_scope == kScopeRelicStatue || g_scope == kScopeRelicLobby) ? 0 : g_relics.load(std::memory_order_relaxed);
+        break;
     default: return 0;  // the rest still counts the game's own flags
     }
     log_answer("kind", static_cast<uint32_t>(ctx->r4), value);
@@ -898,4 +997,20 @@ extern "C" void tooie_ap_signpost_read(uint8_t* rdram, recomp_context* ctx) {
         tooie::ap::log_line("check: %s (location %lld, given)", p.name, static_cast<long long>(p.location));
     }
     tooie::ap::queue_checks({p.location});
+}
+
+// func_80800F10_chclockworkmouse and func_8080115C_chhandcart (Canary Mary's
+// races), at the constant 3.0 just loaded in at: easy_canary makes it 6.0, as
+// the original ROM patch does.
+extern "C" void tooie_ap_canary_constant(uint8_t* rdram, recomp_context* ctx) {
+    if (answering(rdram) && g_easy_canary.load(std::memory_order_relaxed)) ctx->r1 = 0x40C00000;
+}
+
+// func_8080000C_chtemplebossdoor, where it sets the relics its chamber needs
+// (t7 = 10 for the Slightly Sacred Chamber, t8 = 20 for the Really Sacred
+// one): the seed's requirements instead.
+extern "C" void tooie_ap_relic_requirement(uint8_t* rdram, recomp_context* ctx, int boss) {
+    if (!answering(rdram)) return;
+    if (boss) ctx->r24 = g_relics_boss.load(std::memory_order_relaxed);
+    else ctx->r15 = g_relics_chamber.load(std::memory_order_relaxed);
 }

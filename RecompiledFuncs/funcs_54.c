@@ -30919,6 +30919,7 @@ RECOMP_FUNC void func_80800F10_chclockworkmouse(uint8_t* rdram, recomp_context* 
     ctx->f14.u32l = ctx->r1;
     // 0x80800F64: lui         $at, 0x4040
     ctx->r1 = S32(0X4040 << 16);
+    tooie_ap_canary_constant(rdram, ctx);
     // 0x80800F68: mtc1        $at, $f4
     ctx->f4.u32l = ctx->r1;
     // 0x80800F6C: lui         $a2, 0xBC23

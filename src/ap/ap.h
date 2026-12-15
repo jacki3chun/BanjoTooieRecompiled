@@ -50,6 +50,17 @@ struct SlotOptions {
     bool randomize_chuffy = false;    // beating Old King Coal is a check, Chuffy an item
     bool nestsanity = false;          // a nest's first collection is a check
     bool randomize_signposts = false; // reading a signpost is a check
+    // Options the original ROM patch applies to the game itself.
+    int64_t tower_of_tragedy = 1;     // 0 full, 1 skip, 2 from round 3
+    bool speed_up_minigames = true;
+    bool easy_canary = true;
+    bool backdoors = false;
+    bool open_gi_frontdoor = false;
+    bool skip_klungo = false;
+    bool auto_enable_cheats = false;
+    bool randomize_green_relics = true;   // relics are items: the doors count those received
+    int64_t relics_chamber = 10;          // relics for Targitzan's Slightly Sacred Chamber
+    int64_t relics_boss = 20;             // and for his Really Sacred Chamber
 };
 
 // Items (ap_items.cpp). The client passes every item received so far, in

@@ -26879,6 +26879,7 @@ RECOMP_FUNC void chjadestatue_entrypoint_0(uint8_t* rdram, recomp_context* ctx) 
 RECOMP_FUNC void func_8080000C_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_8080000C_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080000C: addiu       $sp, $sp, -0x28
     ctx->r29 = ADD32(ctx->r29, -0X28);
     // 0x80800010: sw          $ra, 0x1C($sp)
@@ -26991,6 +26992,7 @@ L_80800068:
 RECOMP_FUNC void func_80800098_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_80800098_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800098: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x8080009C: sw          $ra, 0x1C($sp)
@@ -27082,6 +27084,7 @@ L_808000F4:
 RECOMP_FUNC void func_80800104_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_80800104_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800104: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800108: sw          $ra, 0x14($sp)
@@ -27133,6 +27136,7 @@ L_80800134:
 RECOMP_FUNC void func_80800140_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_80800140_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x80800140: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800144: addiu       $at, $zero, 0x2C
@@ -27239,6 +27243,7 @@ L_808001B0:
 RECOMP_FUNC void func_808001C0_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_808001C0_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808001C0: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x808001C4: sw          $ra, 0x14($sp)
@@ -27374,6 +27379,7 @@ L_80800260:
 RECOMP_FUNC void func_8080026C_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_8080026C_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x8080026C: addiu       $sp, $sp, -0x18
     ctx->r29 = ADD32(ctx->r29, -0X18);
     // 0x80800270: sw          $ra, 0x14($sp)
@@ -27423,6 +27429,7 @@ L_80800298:
 RECOMP_FUNC void func_808002A4_chjadestatue(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_scope_begin(8)) { func_808002A4_chjadestatue(rdram, ctx); tooie_ap_scope_end(); return; }
     // 0x808002A4: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x808002A8: sw          $ra, 0x14($sp)
