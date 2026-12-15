@@ -1165,3 +1165,14 @@ extern "C" int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where
     }
     return 0;
 }
+
+// func_80800AF8_chfactoryworkerdirty, after the Skivvy's index (v0) is known:
+// that Skivvy is done (flag 0x42D + index). The index's location is the one
+// the original client reads from that flag bit.
+extern "C" void tooie_ap_skivvy_done(uint8_t* rdram, recomp_context* ctx) {
+    static constexpr int64_t kSkivvies[6] = {1231607, 1231606, 1231604, 1231605, 1231602, 1231603};
+    const uint32_t index = static_cast<uint32_t>(ctx->r2);
+    if (!answering(rdram) || index >= 6) return;
+    tooie::ap::log_line("check: Skivvy %u done (location %lld)", index, static_cast<long long>(kSkivvies[index]));
+    tooie::ap::queue_checks({kSkivvies[index]});
+}

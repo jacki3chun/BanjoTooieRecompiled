@@ -42708,6 +42708,7 @@ RECOMP_FUNC void func_80800AF8_chfactoryworkerdirty(uint8_t* rdram, recomp_conte
     // 0x80800B04: nop
 
     after_0:
+    tooie_ap_skivvy_done(rdram, ctx);
     // 0x80800B08: jal         0x800DA544
     // 0x80800B0C: addiu       $a0, $v0, 0x42D
     ctx->r4 = ADD32(ctx->r2, 0X42D);

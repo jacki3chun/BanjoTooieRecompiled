@@ -1085,3 +1085,10 @@ text = "if (tooie_ap_zone_warp(rdram, ctx, 0)) { ctx->r2 = 0; goto L_80800D2C; }
 func = "func_808004DC_chbubbleelevator"
 before_vram = 0x80800810
 text = "ctx->r5 = MEM_W(ctx->r2, 0X4); tooie_ap_zone_warp(rdram, ctx, 1); _gcgoto_entrypoint_1(rdram, ctx); goto after_44;"
+
+# Skivvies: a Skivvy is done (its index in v0).
+
+[[patches.hook]]
+func = "func_80800AF8_chfactoryworkerdirty"
+before_vram = 0x80800B08
+text = "tooie_ap_skivvy_done(rdram, ctx);"
