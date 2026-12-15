@@ -42,6 +42,9 @@ void log_line(const char* fmt, ...);
 // A line on screen for a few seconds (items received and sent, hints, doors
 // that need a move). Any thread.
 void show_message(const std::string& text);
+// A signpost was read (its location id): shows its hint, if the seed gave it
+// one. Any thread.
+void signpost_read(int64_t location);
 
 // The slot's options that change how items apply (from the slot data).
 struct SlotOptions {

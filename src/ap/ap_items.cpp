@@ -1190,8 +1190,11 @@ extern "C" int tooie_ap_nest_collect(uint8_t* rdram, recomp_context* ctx) {
 // signpost's marker. When the seed randomizes signposts, reading one is its
 // check.
 extern "C" void tooie_ap_signpost_read(uint8_t* rdram, recomp_context* ctx) {
-    if (!answering(rdram) || !g_signposts.load(std::memory_order_relaxed)) return;
+    if (!answering(rdram)) return;
     const int i = marker_check(rdram, kSignposts, static_cast<uint32_t>(ctx->r4));
+    // Its hint (signpost_hints) shows whether or not signposts are checks.
+    if (i >= 0) tooie::ap::signpost_read(kSignposts[static_cast<size_t>(i)].location);
+    if (!g_signposts.load(std::memory_order_relaxed)) return;
     if (i < 0) {
         tooie::ap::log_line("signpost not in the table: map 0x%03X id %u", rd16(rdram, kCurrentMap),
                             rd32(rdram, static_cast<uint32_t>(ctx->r4) + 0x6CU) >> 21);

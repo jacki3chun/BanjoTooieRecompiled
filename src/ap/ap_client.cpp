@@ -19,6 +19,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "Archipelago.h"
@@ -209,6 +210,90 @@ void read_loading_zones() {
     }
     tooie::ap::log_line("loading zones: %s", text.empty() ? "as in the game" : text.c_str());
     tooie::ap::set_loading_zones(zones);
+}
+
+// Signpost hints (signpost_hints): custom_bt_data's hints, by the signpost's
+// location id: the text, and the hinted location and its player for a
+// CreateHints when should_add_hint (as the original client sends it).
+struct SignHint {
+    std::string text;
+    int64_t location = -1;
+    int player = -1;
+    bool add = false;
+};
+std::mutex g_hints_mutex;
+std::unordered_map<int64_t, SignHint> g_sign_hints;
+std::set<int64_t> g_signs_read;       // read since the last update (game thread -> here)
+std::set<int64_t> g_hints_sent;       // signposts whose hint went to the server this session
+std::deque<std::chrono::steady_clock::time_point> g_hint_echoes_to_skip;  // AP thread only
+std::unordered_map<int64_t, std::chrono::steady_clock::time_point> g_hint_shown;
+
+void read_signpost_hints() {
+    std::unordered_map<int64_t, SignHint> hints;
+    try {
+        const auto* data = reinterpret_cast<const Json::Value*>(AP_GetSlotDataRaw(g_ap, "custom_bt_data"));
+        const Json::Value& table = (*data)["hints"];
+        if (table.isObject()) {
+            for (const std::string& key : table.getMemberNames()) {
+                const Json::Value& h = table[key];
+                SignHint hint;
+                hint.text = h.isObject() ? h["text"].asString() : h.asString();
+                if (h.isObject()) {
+                    if (h["location_id"].isIntegral()) hint.location = h["location_id"].asInt64();
+                    if (h["location_player_id"].isIntegral()) hint.player = h["location_player_id"].asInt();
+                    hint.add = h["should_add_hint"].asBool();
+                }
+                hints[std::stoll(key)] = hint;
+            }
+        }
+    } catch (...) {
+        hints.clear();
+    }
+    tooie::ap::log_line("signpost hints: %zu", hints.size());
+    std::lock_guard<std::mutex> lock(g_hints_mutex);
+    g_sign_hints = std::move(hints);
+    g_signs_read.clear();
+    g_hints_sent.clear();
+    g_hint_shown.clear();
+}
+
+// The signposts read since the last update: their hint on screen (again only
+// after a while: the game reports a signpost every frame it's being read), and
+// to the server once.
+void handle_signposts_read() {
+    // Decided under the lock, done after it: the game thread takes the same
+    // lock when a signpost is read, and never waits on a send.
+    std::vector<std::string> show;
+    std::vector<std::pair<int, int64_t>> create;
+    {
+        std::lock_guard<std::mutex> lock(g_hints_mutex);
+        const auto now = std::chrono::steady_clock::now();
+        for (int64_t sign : g_signs_read) {
+            const auto it = g_sign_hints.find(sign);
+            if (it == g_sign_hints.end()) continue;
+            const SignHint& hint = it->second;
+            auto& shown = g_hint_shown[sign];
+            const bool again = now - shown > std::chrono::seconds(20);
+            shown = now;
+            if (again) show.push_back(hint.text);
+            if (hint.add && hint.location >= 0 && hint.player >= 0 && g_hints_sent.insert(sign).second) {
+                create.emplace_back(hint.player, hint.location);
+            }
+        }
+        g_signs_read.clear();
+    }
+    for (const std::string& text : show) {
+        tooie::ap::log_line("signpost hint: %s", text.c_str());
+        tooie::ap::show_message(text);
+    }
+    for (const auto& [player, location] : create) {
+        // The server sends a new hint back: the signpost's text is already
+        // on screen, so that echo isn't shown (read_server_messages).
+        g_hint_echoes_to_skip.push_back(std::chrono::steady_clock::now() + std::chrono::seconds(10));
+        AP_SendCreateHints(g_ap, player, {location});
+        tooie::ap::log_line("signpost hint sent to the server: location %lld of player %d",
+                            static_cast<long long>(location), player);
+    }
 }
 
 void check_world_unlocks() {
@@ -663,6 +748,7 @@ void update_session() {
             read_world_unlocks();
             read_silo_costs();
             read_loading_zones();
+            read_signpost_hints();
             {
                 std::string costs;
                 for (const WorldUnlock& w : g_world_unlocks) {
@@ -716,6 +802,7 @@ void update_session() {
         send_queued_checks();
         update_received_items();
         read_server_messages();
+        handle_signposts_read();
         check_goal();
         if (g_items_published) {
             check_world_unlocks();
@@ -857,7 +944,12 @@ void read_server_messages() {
             } else if (msg->type == AP_MessageType::Hint) {
                 const auto* hint = static_cast<AP_HintMessage*>(msg);
                 const std::string me = AP_GetPlayerName(g_ap);
-                if (!hint->checked && (hint->sendPlayer == me || hint->recvPlayer == me)) {
+                // Drop expired echo skips, then use one if any is left.
+                const auto now = std::chrono::steady_clock::now();
+                while (!g_hint_echoes_to_skip.empty() && g_hint_echoes_to_skip.front() < now) g_hint_echoes_to_skip.pop_front();
+                const bool echo = !g_hint_echoes_to_skip.empty();
+                if (echo) g_hint_echoes_to_skip.pop_front();
+                if (!echo && !hint->checked && (hint->sendPlayer == me || hint->recvPlayer == me)) {
                     tooie::ap::log_line("hint: %s", hint->text.c_str());
                     tooie::ap::show_message("Hint: " + hint->recvPlayer + "'s " + hint->item + " is at " +
                                             hint->location + " (" + hint->sendPlayer + "'s world)");
@@ -886,6 +978,11 @@ namespace tooie::ap {
 
 void install() {
     ultramodern::set_save_file_chooser(save_file_chooser);
+}
+
+void signpost_read(int64_t location) {
+    std::lock_guard<std::mutex> lock(g_hints_mutex);
+    if (g_sign_hints.count(location) != 0) g_signs_read.insert(location);
 }
 
 void show_message(const std::string& text) {
