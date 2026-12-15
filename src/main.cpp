@@ -1208,11 +1208,12 @@ void initialize_launcher_menu(recompui::LauncherMenu* menu) {
     game_options->set_width(30.0f, recompui::Unit::Percent);
 
     for (recompui::GameOption* option : game_options->get_options()) {
-        // BanjoRecomp's menu text: family, size and tracking all come from its
-        // launcher_animation.cpp (set_font_family("Suplexmentary Comic NC"),
-        // label set_font_size(56), set_letter_spacing(4)). The plates have an
-        // auto height, so they grow to fit rather than clipping the label.
-        option->set_font_family("Suplexmentary Comic NC");
+        // Menu text in Luckiest Guy (Apache 2.0, assets/LuckiestGuy-LICENSE.txt),
+        // in place of BanjoRecomp's unlicensed comic font; size and tracking as
+        // BanjoRecomp's launcher_animation.cpp (set_font_size(56),
+        // set_letter_spacing(4)). The plates have an auto height, so they grow
+        // to fit rather than clipping the label.
+        option->set_font_family("Luckiest Guy");
         if (recompui::Label* label = option->get_label()) {
             // Size *and* line box. recompui's typography presets set
             // `line_height = font_size` as a fixed dp value
@@ -1329,11 +1330,10 @@ int main(int argc, char** argv) {
     recompui::register_extra_font("LatoLatin-Bold.ttf");
     recompui::register_extra_font("LatoLatin-Italic.ttf");
     recompui::register_extra_font("LatoLatin-BoldItalic.ttf");
-    // The launcher option font, matching BanjoRecomp's menu text (its
-    // launcher_animation.cpp sets the same family on every option). An extra
-    // font takes no family argument -- RmlUi registers it under the name inside
-    // the TTF, lowercased for matching, which here is "suplexmentary comic nc".
-    recompui::register_extra_font("Suplexmentary Comic NC.ttf");
+    // The launcher option font (Luckiest Guy, Apache 2.0). An extra font takes
+    // no family argument -- RmlUi registers it under the name inside the TTF,
+    // lowercased for matching, which here is "luckiest guy".
+    recompui::register_extra_font("LuckiestGuy-Regular.ttf");
 
     std::fprintf(stderr, "[tooie] step programconfig\n"); std::fflush(stderr);
 

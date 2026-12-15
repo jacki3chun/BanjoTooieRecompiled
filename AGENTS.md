@@ -2366,9 +2366,11 @@ Open work, roughly in priority order:
    tester uses, because the assets are resolved against the working directory.
    The first run crashed on **Select ROM** (GTK called off its thread); that is
    fixed by the portal backend (§11) but has not yet been re-tested by hand.
-2. **Licensing on shipped assets.** `assets/Suplexmentary Comic NC.ttf` carries
-   "All rights reserved" with no license, and the 11 icons in `assets/icons/`
-   came from the same source. This blocks a public release.
+2. **Licensing on shipped assets.** The unlicensed `Suplexmentary Comic NC.ttf`
+   was replaced (archipelago fork) by Luckiest Guy (Apache 2.0,
+   `assets/LuckiestGuy-LICENSE.txt`). Still open: the 11 icons in
+   `assets/icons/` came from the same source as that font, and `menu.png` is
+   the game's own key art and logo.
 3. **Audit the `_recomp` shims in `src/recomp_api.cpp`** — 60 macro-generated plus
    hand-written ones, of which the runtime supplies only some. They are
    approximations, and the most likely remaining source of silently wrong

@@ -500,11 +500,11 @@ N64ModernRuntime is GPL-3.0; RecompFrontend ships no license file and is
 referenced as a submodule rather than redistributed.
 
 The fonts under `assets/` are third-party works: Lato and Noto Emoji are under
-the SIL Open Font License, and PromptFont ships its own terms in
-`assets/promptfont/LICENSE.txt`. **`Suplexmentary Comic NC.ttf` is used for the
-menu text and carries no license** — its embedded copyright notice reads
-"All rights reserved", and it was taken from BanjoRecomp, which also ships no
-terms for it. If you intend to redistribute this project, replace that font.
+the SIL Open Font License, PromptFont ships its own terms in
+`assets/promptfont/LICENSE.txt`, and the launcher menu's **Luckiest Guy** (by
+Astigmatic) is under the Apache License 2.0, in `assets/LuckiestGuy-LICENSE.txt`.
+This fork replaced the menu font upstream uses, `Suplexmentary Comic NC.ttf`,
+which carries no license ("All rights reserved").
 
 ## Credits
 
