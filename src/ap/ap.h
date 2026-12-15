@@ -45,6 +45,10 @@ void show_message(const std::string& text);
 // A signpost was read (its location id): shows its hint, if the seed gave it
 // one. Any thread.
 void signpost_read(int64_t location);
+// DeathLink (death_link). Any thread.
+void request_death_kill();       // another player died: kill Banjo when it's safe
+int take_deaths_to_send();       // deaths of ours since the last call
+void set_death_link(bool on);
 // Opens assets/tooie_tracker.html (next to the exe) in the default browser,
 // connected to this server and slot.
 void open_tracker_page(const std::string& server, const std::string& slot, const std::string& password);

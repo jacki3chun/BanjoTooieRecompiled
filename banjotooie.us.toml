@@ -1092,3 +1092,10 @@ text = "ctx->r5 = MEM_W(ctx->r2, 0X4); tooie_ap_zone_warp(rdram, ctx, 1); _gcgot
 func = "func_80800AF8_chfactoryworkerdirty"
 before_vram = 0x80800B08
 text = "tooie_ap_skivvy_done(rdram, ctx);"
+
+# DeathLink: bs_setState(player, state); a death state of the active player is
+# a death to send.
+[[patches.hook]]
+func = "func_8009E5C8"
+before_vram = 0x8009E5C8
+text = "tooie_ap_set_state(rdram, ctx);"

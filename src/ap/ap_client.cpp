@@ -297,6 +297,22 @@ void handle_signposts_read() {
     }
 }
 
+// DeathLink both ways: someone else's death kills Banjo (when it's safe, on
+// the game thread), and ours go to the server.
+void handle_death_link() {
+    if (AP_DeathLinkPending(g_ap)) {
+        AP_DeathLinkClear(g_ap);
+        tooie::ap::log_line("DeathLink received");
+        tooie::ap::show_message("DeathLink: someone died, and so do you!");
+        tooie::ap::request_death_kill();
+    }
+    for (int n = tooie::ap::take_deaths_to_send(); n > 0; --n) {
+        AP_DeathLinkSend(g_ap);
+        tooie::ap::log_line("DeathLink sent");
+        tooie::ap::show_message("DeathLink: your death was sent to everyone");
+    }
+}
+
 void check_world_unlocks() {
     std::vector<int64_t> ids;
     for (const WorldUnlock& w : g_world_unlocks) {
@@ -500,6 +516,7 @@ void stop_session() {
         g_ap = nullptr;
     }
     g_was_authenticated = false;
+    tooie::ap::set_death_link(false);
     g_goal_sent = false;
     g_mumbo_tokens = 0;
     g_jiggies_received = 0;
@@ -602,6 +619,8 @@ void start_session(const ConnectInfo* given = nullptr) {
     tooie::ap::log_line("connecting to %s as %s", info.server.c_str(), info.slot.c_str());
     g_ap = AP_New();
     AP_Init(g_ap, info.server.c_str(), kGameName, info.slot.c_str(), info.password.c_str());
+    // APCpp turns DeathLink on itself when the slot's death_link is set.
+    AP_SetDeathLinkSupported(g_ap, true);
     AP_Start(g_ap);
     g_phase = Phase::Connecting;
     set_status("Connecting to " + info.server + "...");
@@ -770,6 +789,19 @@ void update_session() {
             g_goal.jinjo_family_rescue_length = slot_option("jinjo_family_rescue_length", -1);
             g_goal.token_hunt_length = slot_option("token_hunt_length", -1);
             g_open_hag1 = slot_option("open_hag1", 1) != 0;
+            {
+                // Read from the JSON itself: the option can be a bool or a number.
+                bool death_link = false;
+                try {
+                    const auto* options = reinterpret_cast<const Json::Value*>(AP_GetSlotDataRaw(g_ap, "options"));
+                    const Json::Value& v = (*options)["death_link"];
+                    death_link = v.isBool() ? v.asBool() : v.isNumeric() ? v.asInt64() != 0 : false;
+                } catch (...) {
+                }
+                tooie::ap::set_death_link(death_link);
+                tooie::ap::take_deaths_to_send();  // deaths before connecting aren't sent
+                tooie::ap::log_line("death_link: %s", death_link ? "on" : "off");
+            }
             tooie::ap::log_line("goal: %s", goal_text().c_str());
             read_world_unlocks();
             read_silo_costs();
@@ -833,6 +865,7 @@ void update_session() {
         update_received_items();
         read_server_messages();
         handle_signposts_read();
+        handle_death_link();
         check_goal();
         if (g_items_published) {
             check_world_unlocks();

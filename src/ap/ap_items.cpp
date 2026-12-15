@@ -853,6 +853,115 @@ void apply_one_shots(uint8_t* rdram, recomp_context* ctx, uint32_t block) {
     }
 }
 
+// DeathLink. The active player is player object *(0x80135490 + 4 * index),
+// index at 0x801354DC; its character (transformation) is the u16 at
+// 0x801354E2. Deaths are the bs_setState states the game uses for dying.
+namespace {
+std::atomic<bool> g_death_link{false};
+std::atomic<bool> g_kill_pending{false};   // another player died
+std::atomic<int> g_deaths_to_send{0};
+bool g_dying = false;                      // game thread: the player is in a death state
+// game thread: when a DeathLink kill was done; a death soon after is its own
+std::chrono::steady_clock::time_point g_link_kill{};
+std::chrono::steady_clock::time_point g_last_death{};
+
+constexpr uint32_t kPlayerIndex = 0x801354DCU;
+constexpr uint32_t kPlayers = 0x80135490U;
+constexpr uint32_t kCharacter = 0x801354E2U;
+constexpr uint32_t kDrowning = 0x54;
+
+bool is_death_state(uint32_t state) {
+    switch (state) {
+    case 0x41: case 0x43: case kDrowning: case 0x8A: case 0xAB: case 0xDB: case 0xDC: case 0xEB:
+    case 0x101: case 0x102: case 0x103: case 0x104: case 0x120: case 0x12E: case 0x13C: case 0x182:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Maps where the original ROM patch holds a DeathLink kill back (it waits).
+bool kill_held_on_map(uint32_t map) {
+    switch (map) {
+    case 0xC6: case 0xC8: case 0xC9: case 0xDE: case 0xDF: case 0xE0: case 0x10A: case 0x124: case 0x12E:
+    case 0x12F: case 0x130: case 0x139: case 0x13B: case 0x13C: case 0x161: case 0x16F: case 0x170:
+    case 0x17F: case 0x180: case 0x181: case 0x186:
+        return true;
+    default:
+        return false;
+    }
+}
+
+uint32_t active_player(uint8_t* rdram) {
+    const uint32_t index = rd32(rdram, kPlayerIndex);
+    if (index > 3) return 0;
+    const uint32_t player = rd32(rdram, kPlayers + 4 * index);
+    return (player >> 24) == 0x80U ? player : 0;
+}
+
+// A pending kill, done the way the original ROM patch does it: Mumbo is hit
+// (func_800F79DC), anyone else starts drowning; held back on some maps and
+// while a character 0x0B is in state 3.
+void apply_death_link(uint8_t* rdram, recomp_context* ctx) {
+    // BT_DEATH_SELFTEST=<seconds>: test runs die once that long after the
+    // link is on, as if by themselves (the death is sent).
+    static const double selftest = [] {
+        const char* v = std::getenv("BT_DEATH_SELFTEST");
+        return v != nullptr ? std::atof(v) : -1.0;
+    }();
+    static auto selftest_start = std::chrono::steady_clock::now();
+    bool own = false;
+    if (selftest >= 0 && g_death_link.load(std::memory_order_relaxed) &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - selftest_start).count() >= selftest) {
+        own = true;
+    }
+    if (!own && (!g_kill_pending.load(std::memory_order_acquire) || g_dying)) return;
+    if (kill_held_on_map(rd16(rdram, 0x8012B402U))) return;
+    const uint32_t player = active_player(rdram);
+    if (player == 0) return;
+    // Held while the player has no state (cutscenes, such as a new file's
+    // opening) or is already dying.
+    const uint32_t movement = rd32(rdram, player + 0x120U);
+    if ((movement >> 24) != 0x80U) return;
+    const uint32_t state = rd32(rdram, movement + 4U);  // current state (+8: the one requested)
+    if (state == 0 || is_death_state(state)) return;
+    const uint32_t character = rd16(rdram, kCharacter);
+    if (character == 0x0B && rd8(rdram, 0x801354F8U) == 3) return;
+    if (own) {
+        selftest_start = std::chrono::steady_clock::now() + std::chrono::hours(24 * 365);
+    } else {
+        g_kill_pending.store(false, std::memory_order_release);
+        g_link_kill = std::chrono::steady_clock::now();
+    }
+    const recomp_context saved = *ctx;
+    if (character == 0x11) {
+        ctx->r4 = rd32(rdram, kPlayerIndex);
+        ctx->r5 = 4;
+        ctx->r6 = static_cast<int32_t>(0x80132ED0U);
+        func_800F79DC(rdram, ctx);
+    } else {
+        ctx->r4 = static_cast<int32_t>(player);
+        ctx->r5 = kDrowning;
+        func_8009E5C8(rdram, ctx);
+    }
+    *ctx = saved;
+    tooie::ap::log_line("DeathLink: killed (character 0x%X)", character);
+}
+} // namespace
+
+void request_death_kill() {
+    if (g_death_link.load(std::memory_order_relaxed)) g_kill_pending.store(true, std::memory_order_release);
+}
+
+int take_deaths_to_send() {
+    return g_deaths_to_send.exchange(0, std::memory_order_acq_rel);
+}
+
+void set_death_link(bool on) {
+    g_death_link.store(on, std::memory_order_relaxed);
+    if (!on) g_kill_pending.store(false, std::memory_order_relaxed);
+}
+
 void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     if (!g_active.load(std::memory_order_acquire)) {
         return;
@@ -891,6 +1000,7 @@ void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     }
     sync_inventory(rdram, block);
     apply_one_shots(rdram, ctx, block);
+    apply_death_link(rdram, ctx);
     if (g_hag1_open.load(std::memory_order_relaxed)) {
         const uint8_t v = static_cast<uint8_t>(rd8(rdram, block + kHag1OpenByte));
         if ((v & kHag1OpenMask) == 0) wr8(rdram, block + kHag1OpenByte, static_cast<uint8_t>(v | kHag1OpenMask));
@@ -1313,6 +1423,30 @@ extern "C" int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where
 // func_80800AF8_chfactoryworkerdirty, after the Skivvy's index (v0) is known:
 // that Skivvy is done (flag 0x42D + index). The index's location is the one
 // the original client reads from that flag bit.
+// bs_setState(a0 player, a1 state): a death of the active player is sent once
+// (a death runs through several of these states, drowning then dying), unless
+// a DeathLink caused it.
+extern "C" void tooie_ap_set_state(uint8_t* rdram, recomp_context* ctx) {
+    if (!tooie::ap::g_death_link.load(std::memory_order_relaxed) || !answering(rdram)) return;
+    if (static_cast<uint32_t>(ctx->r4) != tooie::ap::active_player(rdram)) return;
+    const uint32_t state = static_cast<uint32_t>(ctx->r5);
+    if (!tooie::ap::is_death_state(state)) {
+        tooie::ap::g_dying = false;
+        return;
+    }
+    if (tooie::ap::g_dying) return;
+    tooie::ap::g_dying = true;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - tooie::ap::g_link_kill < std::chrono::seconds(15)) {
+        tooie::ap::g_link_kill = {};
+        tooie::ap::log_line("DeathLink: died from the link (state 0x%X), not sent", state);
+    } else if (now - tooie::ap::g_last_death > std::chrono::seconds(8)) {
+        tooie::ap::g_deaths_to_send.fetch_add(1, std::memory_order_acq_rel);
+        tooie::ap::log_line("DeathLink: died (state 0x%X)", state);
+    }
+    tooie::ap::g_last_death = now;
+}
+
 extern "C" void tooie_ap_skivvy_done(uint8_t* rdram, recomp_context* ctx) {
     static constexpr int64_t kSkivvies[6] = {1231607, 1231606, 1231604, 1231605, 1231602, 1231603};
     const uint32_t index = static_cast<uint32_t>(ctx->r2);
