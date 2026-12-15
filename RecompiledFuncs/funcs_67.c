@@ -33312,6 +33312,7 @@ L_80800134:
 RECOMP_FUNC void func_80800144_chnests(uint8_t* rdram, recomp_context* ctx) {
     uint64_t hi = 0, lo = 0, result = 0;
     int c1cs = 0;
+    if (tooie_ap_nest_collect(rdram, ctx)) return;
     // 0x80800144: addiu       $sp, $sp, -0x20
     ctx->r29 = ADD32(ctx->r29, -0X20);
     // 0x80800148: sw          $ra, 0x14($sp)

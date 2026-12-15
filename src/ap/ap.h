@@ -48,6 +48,8 @@ struct SlotOptions {
     bool randomize_warp_pads = false; // the same for the warp pads
     bool randomize_stations = false;  // train switches: pressing is a check, the station an item
     bool randomize_chuffy = false;    // beating Old King Coal is a check, Chuffy an item
+    bool nestsanity = false;          // a nest's first collection is a check
+    bool randomize_signposts = false; // reading a signpost is a check
 };
 
 // Items (ap_items.cpp). The client passes every item received so far, in

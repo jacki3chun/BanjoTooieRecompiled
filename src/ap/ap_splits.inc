@@ -107,3 +107,7 @@
 // Chuffy: beating Old King Coal (chboilerboss) frees him; the item is the flag
 // outside the boss (with the train raised in GGM; see kChuffy).
 { 1230796, 0x0B, 6, "GGM: Chuffy", kScopeBoiler },
+// Given by dialog scripts that aren't tracked yet: any write by the game is
+// the check.
+{ 1231005, 0x1E, 0, "IoH: Amaze-O-Gaze Goggles", kScopeAny },
+{ 1231009, 0x1C, 5, "TDL: Baby T-Rex Roar", kScopeAny },

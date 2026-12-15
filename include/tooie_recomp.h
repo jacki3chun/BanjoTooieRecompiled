@@ -114,6 +114,8 @@ int tooie_ap_extra_health(uint8_t* rdram, recomp_context* ctx, int entry);
 // BK cartridges (Stop 'n' Swop): the hit is a location; the Ice Key's count in scope.
 void tooie_ap_cart_event(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_cart_inventory(uint8_t* rdram, recomp_context* ctx);
+int tooie_ap_nest_collect(uint8_t* rdram, recomp_context* ctx);
+void tooie_ap_signpost_read(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_travel_destination(uint8_t* rdram, recomp_context* ctx, int silo);
 void tooie_rt64_player_scope(uint8_t* rdram, recomp_context* ctx,
                              uint32_t stage);

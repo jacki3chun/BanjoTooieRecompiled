@@ -986,3 +986,17 @@ text = "if (tooie_ap_scope_begin(7)) { func_80801F10_chboilerboss(rdram, ctx); t
 func = "func_808022BC_chboilerboss"
 before_vram = 0x808022BC
 text = "if (tooie_ap_scope_begin(7)) { func_808022BC_chboilerboss(rdram, ctx); tooie_ap_scope_end(); return; }"
+
+# Nestsanity: a nest's first collection is its check, without the ammo.
+
+[[patches.hook]]
+func = "func_80800144_chnests"
+before_vram = 0x80800144
+text = "if (tooie_ap_nest_collect(rdram, ctx)) return;"
+
+# Signposts: reading one is its check.
+
+[[patches.hook]]
+func = "func_80800274_chsignpost"
+before_vram = 0x80800274
+text = "tooie_ap_signpost_read(rdram, ctx);"

@@ -110,7 +110,9 @@ constexpr BitItem kBitItems[] = {
 #include "ap_items.inc"
 };
 
-enum Scope : int { kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6, kScopeBoiler = 7 };
+// kScopeAny: the giver isn't known, any write by the game is the check (and
+// reads stay the item's).
+enum Scope : int { kScopeAny = -1, kScopeNone = 0, kScopeSilo = 1, kScopeCheato = 2, kScopeHoneyB = 3, kScopeWarp = 4, kScopeSwitch = 5, kScopeCart = 6, kScopeBoiler = 7 };
 
 struct Split {
     int64_t location;
@@ -150,6 +152,7 @@ constexpr int64_t kManagedBtMoves[] = {
     1230771, 1230772, 1230773, 1230774, 1230775, 1230776,  // the 24 silo moves
     1230777, 1230778,                                      // Roysten: faster swimming, double air
     1230917, 1230918, 1230919, 1230920, 1230921,           // Cheato's cheats
+    1230779, 1230780,                                      // Amaze-O-Gaze, the Baby T-Rex roar
 };
 constexpr int64_t kBlueEggs = 1230823;
 constexpr int64_t kTalonTrot = 1230815;
@@ -203,6 +206,28 @@ std::atomic<bool> g_silos_split{false};
 std::atomic<bool> g_warps_split{false};
 std::atomic<bool> g_stations_split{false};
 std::atomic<bool> g_chuffy_split{false};
+// Nestsanity and signposts: the first collection of each nest, and the first
+// reading of each signpost, is a check (found by map and marker id, the
+// marker's word 0x6C >> 21).
+struct MarkerCheck {
+    uint16_t map;
+    uint16_t id;
+    int64_t location;
+    const char* name;
+};
+constexpr MarkerCheck kNests[] = {
+#include "ap_nests.inc"
+};
+constexpr MarkerCheck kSignposts[] = {
+#include "ap_signposts.inc"
+};
+constexpr size_t kNestCount = std::size(kNests);
+constexpr size_t kSignpostCount = std::size(kSignposts);
+std::array<std::atomic<bool>, kNestCount> g_nest_checked{};
+std::array<std::atomic<bool>, kSignpostCount> g_signpost_checked{};
+std::atomic<bool> g_nestsanity{false};
+std::atomic<bool> g_signposts{false};
+constexpr uint32_t kCurrentMap = 0x80132DC2U;  // u16
 constexpr int64_t kFirstStation = 1230790, kLastStation = 1230795;  // the same ids for locations and items
 constexpr int64_t kFirstIohSiloLocation = 1231550, kLastIohSiloLocation = 1231556;
 constexpr int64_t kFirstWarpLocation = 1231557, kLastWarpLocation = 1231595;
@@ -432,6 +457,8 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     g_warps_split.store(options.randomize_warp_pads, std::memory_order_relaxed);
     g_stations_split.store(options.randomize_stations, std::memory_order_relaxed);
     g_chuffy_split.store(options.randomize_chuffy, std::memory_order_relaxed);
+    g_nestsanity.store(options.nestsanity, std::memory_order_relaxed);
+    g_signposts.store(options.randomize_signposts, std::memory_order_relaxed);
     for (size_t i = 0; i < jinjos.size(); ++i) g_jinjos[i].store(jinjos[i], std::memory_order_relaxed);
     // Managed moves not received are kept clear.
     std::array<bool, kFlagCount> managed{};
@@ -496,6 +523,10 @@ void clear_received_items() {
     g_warps_split.store(false, std::memory_order_relaxed);
     g_stations_split.store(false, std::memory_order_relaxed);
     g_chuffy_split.store(false, std::memory_order_relaxed);
+    g_nestsanity.store(false, std::memory_order_relaxed);
+    g_signposts.store(false, std::memory_order_relaxed);
+    for (auto& c : g_nest_checked) c.store(false, std::memory_order_relaxed);
+    for (auto& c : g_signpost_checked) c.store(false, std::memory_order_relaxed);
     g_health_ups.store(0, std::memory_order_relaxed);
     g_hag1_open.store(false, std::memory_order_relaxed);
 }
@@ -512,6 +543,8 @@ const std::vector<int64_t>& split_locations() {
         for (const Split& s : kSplits) v.push_back(s.location);
         for (int64_t id : kHoneyBRewards) v.push_back(id);
         v.push_back(kCartLocations[0]);  // the Ice Key: no flag of its own
+        for (const MarkerCheck& n : kNests) v.push_back(n.location);
+        for (const MarkerCheck& s : kSignposts) v.push_back(s.location);
         return v;
     }();
     return ids;
@@ -528,6 +561,8 @@ void set_split_checked(size_t index, bool checked) {
     if (index < kSplitCount) g_split_checked[index].store(checked, std::memory_order_relaxed);
     else if (index - kSplitCount < kHoneyBCount) g_honeyb_checked[index - kSplitCount].store(checked, std::memory_order_relaxed);
     else if (index - kSplitCount == kHoneyBCount) g_ice_key_checked.store(checked, std::memory_order_relaxed);
+    else if (const size_t n = index - kSplitCount - kHoneyBCount - 1; n < kNestCount) g_nest_checked[n].store(checked, std::memory_order_relaxed);
+    else if (n - kNestCount < kSignpostCount) g_signpost_checked[n - kNestCount].store(checked, std::memory_order_relaxed);
 }
 
 void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
@@ -724,7 +759,8 @@ extern "C" int tooie_ap_flag_write(uint8_t* rdram, recomp_context* ctx) {
                             static_cast<uint32_t>(ctx->r5), bit >> 3, bit & 7, g_scope);
     }
     if (const int split = split_of_bit(bit);
-        split >= 0 && static_cast<uint32_t>(ctx->r5) != 0 && kSplits[static_cast<size_t>(split)].scope == g_scope) {
+        split >= 0 && static_cast<uint32_t>(ctx->r5) != 0 &&
+        (kSplits[static_cast<size_t>(split)].scope == g_scope || kSplits[static_cast<size_t>(split)].scope == kScopeAny)) {
         const Split& s = kSplits[static_cast<size_t>(split)];
         if (!g_split_checked[static_cast<size_t>(split)].exchange(true)) {
             tooie::ap::log_line("check: %s (location %lld, given)", s.name, static_cast<long long>(s.location));
@@ -811,4 +847,55 @@ extern "C" int tooie_ap_cart_inventory(uint8_t* rdram, recomp_context* ctx) {
     if (g_scope != kScopeCart || !answering(rdram) || static_cast<uint32_t>(ctx->r4) != 0x53) return 0;
     ctx->r2 = g_ice_key_checked.load(std::memory_order_relaxed) ? 1 : 0;
     return 1;
+}
+
+namespace {
+// The marker's row in a nestsanity or signpost table, or -1.
+template <size_t N>
+int marker_check(uint8_t* rdram, const MarkerCheck (&table)[N], uint32_t marker) {
+    if ((marker >> 24) != 0x80U || marker + 0x70U > kRdramLimit) return -1;
+    const uint16_t map = static_cast<uint16_t>(rd16(rdram, kCurrentMap));
+    const uint16_t id = static_cast<uint16_t>(rd32(rdram, marker + 0x6CU) >> 21);
+    for (size_t i = 0; i < N; ++i) {
+        if (table[i].map == map && table[i].id == id) return static_cast<int>(i);
+    }
+    return -1;
+}
+} // namespace
+
+// func_80800144_chnests (a nest's ammo for the player), on entry: a0 = the
+// nest's marker. With nestsanity, the first time each nest is collected is
+// its check and gives no ammo (nonzero: the hook returns); later it gives
+// the game's ammo again.
+extern "C" int tooie_ap_nest_collect(uint8_t* rdram, recomp_context* ctx) {
+    if (!answering(rdram) || !g_nestsanity.load(std::memory_order_relaxed)) return 0;
+    const int i = marker_check(rdram, kNests, static_cast<uint32_t>(ctx->r4));
+    if (i < 0) {
+        tooie::ap::log_line("nest not in the table: map 0x%03X id %u", rd16(rdram, kCurrentMap),
+                            rd32(rdram, static_cast<uint32_t>(ctx->r4) + 0x6CU) >> 21);
+        return 0;
+    }
+    const MarkerCheck& n = kNests[static_cast<size_t>(i)];
+    if (g_nest_checked[static_cast<size_t>(i)].exchange(true)) return 0;
+    tooie::ap::log_line("check: %s (location %lld, given)", n.name, static_cast<long long>(n.location));
+    tooie::ap::queue_checks({n.location});
+    return 1;
+}
+
+// func_80800274_chsignpost (show a signpost's text), on entry: a0 = the
+// signpost's marker. When the seed randomizes signposts, reading one is its
+// check.
+extern "C" void tooie_ap_signpost_read(uint8_t* rdram, recomp_context* ctx) {
+    if (!answering(rdram) || !g_signposts.load(std::memory_order_relaxed)) return;
+    const int i = marker_check(rdram, kSignposts, static_cast<uint32_t>(ctx->r4));
+    if (i < 0) {
+        tooie::ap::log_line("signpost not in the table: map 0x%03X id %u", rd16(rdram, kCurrentMap),
+                            rd32(rdram, static_cast<uint32_t>(ctx->r4) + 0x6CU) >> 21);
+        return;
+    }
+    const MarkerCheck& p = kSignposts[static_cast<size_t>(i)];
+    if (!g_signpost_checked[static_cast<size_t>(i)].exchange(true)) {
+        tooie::ap::log_line("check: %s (location %lld, given)", p.name, static_cast<long long>(p.location));
+    }
+    tooie::ap::queue_checks({p.location});
 }
