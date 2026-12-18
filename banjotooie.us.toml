@@ -1079,7 +1079,7 @@ text = "if (tooie_ap_silo_cost(rdram, ctx)) return;"
 [[patches.hook]]
 func = "gcsectionskip_entrypoint_1"
 before_vram = 0x808004F0
-text = "if (tooie_ap_zone_warp(rdram, ctx, 0)) { ctx->r2 = 0; goto L_80800D2C; }"
+text = "{ const int zw = tooie_ap_zone_warp(rdram, ctx, 0); if (zw == 1) { ctx->r4 = MEM_W(ctx->r29, 0X28); ctx->r5 = MEM_W(ctx->r29, 0X30); func_808002A0_gcsectionskip(rdram, ctx); ctx->r2 = 0; goto L_80800D2C; } if (zw == 2) goto L_8080051C; if (zw == 3) goto L_80800D04; }"
 
 [[patches.hook]]
 func = "func_808004DC_chbubbleelevator"

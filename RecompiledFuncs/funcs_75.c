@@ -35414,7 +35414,7 @@ L_808004C0:
     // 0x808004EC: or          $v0, $zero, $zero
     ctx->r2 = 0 | 0;
 L_808004F0:
-    if (tooie_ap_zone_warp(rdram, ctx, 0)) { ctx->r2 = 0; goto L_80800D2C; }
+    { const int zw = tooie_ap_zone_warp(rdram, ctx, 0); if (zw == 1) { ctx->r4 = MEM_W(ctx->r29, 0X28); ctx->r5 = MEM_W(ctx->r29, 0X30); func_808002A0_gcsectionskip(rdram, ctx); ctx->r2 = 0; goto L_80800D2C; } if (zw == 2) goto L_8080051C; if (zw == 3) goto L_80800D04; }
     // 0x808004F0: lw          $t9, 0x3C($sp)
     ctx->r25 = MEM_W(ctx->r29, 0X3C);
     // 0x808004F4: addiu       $v0, $zero, 0xB

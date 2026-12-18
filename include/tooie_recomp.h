@@ -118,6 +118,9 @@ int tooie_ap_nest_collect(uint8_t* rdram, recomp_context* ctx);
 void tooie_ap_signpost_read(uint8_t* rdram, recomp_context* ctx);
 void tooie_ap_canary_constant(uint8_t* rdram, recomp_context* ctx);
 int tooie_ap_silo_cost(uint8_t* rdram, recomp_context* ctx);
+// A map change through a loading zone (where 0: gcsectionskip, 1: bubble
+// elevator). 0: as the game has it; 1: blocked; 2: redirected, generic warp;
+// 3: redirected, direct gcgoto (see ap_items.cpp).
 int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where);
 void tooie_ap_skivvy_done(uint8_t* rdram, recomp_context* ctx);
 // bs_setState(player, state) is entered: DeathLink notices deaths here.

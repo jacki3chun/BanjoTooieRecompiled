@@ -1447,46 +1447,117 @@ extern "C" int tooie_ap_silo_cost(uint8_t* rdram, recomp_context* ctx) {
 }
 
 // A map change (where = 0: gcsectionskip's warp, map and exit in the words at
-// sp + 0x34 and sp + 0x38; where = 1: the bubble elevator's call to
-// gcgoto, map a0 and exit a1): sends a shuffled loading zone where the seed
-// says. Nonzero: blocked, a move the destination needs is missing.
+// sp + 0x34 and sp + 0x38; where = 1: the bubble elevator's call to gcgoto,
+// map a0 and exit a1): sends a shuffled loading zone where the seed says, as
+// the AP ROM patch's redirect (0x8040E3B0) does. Its result tells
+// gcsectionskip how to go on (the patch returns how far to skip ahead):
+//   0  no shuffled zone here: the warp goes on as the game has it;
+//   1  blocked (a move the way needs, or Chuffy derailed): the warp is turned
+//      away (the patch's 0x528, func_808002A0_gcsectionskip);
+//   2  redirected: the generic warp (0x24), not the zone's own warp type,
+//      whose code was written for the zone's own destination;
+//   3  redirected while the player is character 9: a direct gcgoto (0x80C).
+// The bubble elevator ignores it, as the patch's does. After a match the
+// patch also fixes two arrivals: Cloud Cuckooland's exits 9 and 0x16 swap in
+// one of its states, and returning from Davy Jones' Locker (Jolly Roger's
+// Lagoon, exit 0x28) picks the locker the game rolled. Not ported: its
+// Isle o' Hags tunnel shortcuts (maps 0x141, 0x15B), which read the patch's
+// own per-file data; those warps go on as in the game.
+namespace {
+enum ZoneResult : int { kZoneNone = 0, kZoneBlocked = 1, kZoneGeneric = 2, kZoneDirect = 3 };
+constexpr uint32_t kCharacter = 0x801354E2U;  // u16
+
+// Calls a game function with a0..a2, keeping the caller's registers.
+uint32_t call_game(uint8_t* rdram, recomp_context* ctx, void (*fn)(uint8_t*, recomp_context*),
+                   int32_t a0, int32_t a1 = 0, int32_t a2 = 0) {
+    const recomp_context saved = *ctx;
+    ctx->r4 = a0;
+    ctx->r5 = a1;
+    ctx->r6 = a2;
+    fn(rdram, ctx);
+    const uint32_t v0 = static_cast<uint32_t>(ctx->r2);
+    *ctx = saved;
+    return v0;
+}
+
+void zone_message(const std::string& text) {
+    // Once per try (the warp is asked for every frame the player stands in it).
+    static std::chrono::steady_clock::time_point last{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last > std::chrono::seconds(4)) tooie::ap::show_message(text);
+    last = now;
+}
+} // namespace
+
 extern "C" int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where) {
-    if (!answering(rdram)) return 0;
+    if (!answering(rdram)) return kZoneNone;
     const uint32_t sp = static_cast<uint32_t>(ctx->r29);
     uint32_t map = where == 0 ? (rd32(rdram, sp + 0x34U) & 0xFFFFU) : (static_cast<uint32_t>(ctx->r4) & 0xFFFFU);
     uint32_t exit = where == 0 ? (rd32(rdram, sp + 0x38U) & 0xFFFFU) : (static_cast<uint32_t>(ctx->r5) & 0xFFFFU);
+    const uint32_t og_map = map, og_exit = exit;
     const uint32_t current = rd16(rdram, 0x8012B402U);
-    std::lock_guard<std::mutex> lock(tooie::ap::g_zones_mutex);
-    for (const tooie::ap::ZoneWarp& w : tooie::ap::g_zone_warps) {
-        if (w.on_map != current || w.og_map != map || w.og_exit != exit) continue;
-        // As the patch: Terry's Nest's own warps are left alone in mode 10.
-        const uint32_t key = (map << 8) | exit;
-        if ((key == 0x11305U || key == 0x11214U || key == 0x11302U || key == 0x11604U) && rd16(rdram, 0x801354E2U) == 10) {
-            return 0;
-        }
-        const uint32_t block = rd32(rdram, kFlagBlockPointer);
-        for (int i = 0; i < 2; ++i) {
-            const int64_t need = w.access[i];
-            if (need == 0) continue;
-            for (const Split& sp_row : kSplits) {
-                if (sp_row.location != need) continue;
-                if ((rd8(rdram, block + sp_row.byte) & (1U << sp_row.bit)) == 0) {
-                    tooie::ap::log_line("loading zone: map 0x%03X exit %u needs a move (location %lld); blocked", w.to_map, w.to_exit, static_cast<long long>(need));
-                    // Once per try (the warp is asked for every frame the
-                    // player stands in it).
-                    static std::chrono::steady_clock::time_point last{};
-                    const auto now = std::chrono::steady_clock::now();
-                    if (now - last > std::chrono::seconds(4)) {
-                        tooie::ap::show_message(std::string("This way needs ") + tooie::ap::move_name(need));
-                    }
-                    last = now;
-                    return 1;
+    const uint32_t block = rd32(rdram, kFlagBlockPointer);
+    if ((block >> 24) != 0x80U || block + kFlagBlockSize > kRdramLimit) return kZoneNone;
+    int result = kZoneNone;
+    {
+        std::lock_guard<std::mutex> lock(tooie::ap::g_zones_mutex);
+        for (const tooie::ap::ZoneWarp& w : tooie::ap::g_zone_warps) {
+            if (w.on_map != current || w.og_map != map || w.og_exit != exit) continue;
+            // As the patch: Terry's Nest's own warps are left alone in mode 10.
+            const uint32_t key = (map << 8) | exit;
+            if ((key == 0x11305U || key == 0x11214U || key == 0x11302U || key == 0x11604U) && rd16(rdram, kCharacter) == 10) {
+                break;
+            }
+            map = w.to_map;
+            exit = w.to_exit;
+            int64_t missing = 0;
+            for (int i = 0; i < 2 && missing == 0; ++i) {
+                const int64_t need = w.access[i];
+                if (need == 0) continue;
+                for (const Split& sp_row : kSplits) {
+                    if (sp_row.location == need && (rd8(rdram, block + sp_row.byte) & (1U << sp_row.bit)) == 0) missing = need;
                 }
             }
+            if (missing != 0) {
+                tooie::ap::log_line("loading zone: map 0x%03X exit %u needs a move (location %lld); blocked", map, exit,
+                                    static_cast<long long>(missing));
+                zone_message(std::string("This way needs ") + tooie::ap::move_name(missing));
+                result = kZoneBlocked;
+            } else if (map == 0x0D0U && (rd8(rdram, block + 0x0DU) & 0x20U) == 0) {
+                // Chuffy's cab while the train is derailed.
+                tooie::ap::log_line("loading zone: map 0x0D0 while Chuffy is derailed; blocked");
+                zone_message("You can't enter the Chuffin' train while it's derailed!");
+                result = kZoneBlocked;
+            } else {
+                result = rd16(rdram, kCharacter) == 9 ? kZoneDirect : kZoneGeneric;
+                tooie::ap::log_line("loading zone: map 0x%03X exit %u -> map 0x%03X exit %u%s", og_map, og_exit, map, exit,
+                                    result == kZoneDirect ? " (direct)" : "");
+            }
+            break;
         }
-        tooie::ap::log_line("loading zone: map 0x%03X exit %u -> map 0x%03X exit %u", map, exit, w.to_map, w.to_exit);
-        map = w.to_map;
-        exit = w.to_exit;
+    }
+    // Cloud Cuckooland in state 2 (byte 0x7C bits 1-2): exits 9 and 0x16 swap.
+    if (map == 0x136U && (rd8(rdram, block + 0x7CU) & 6U) == 2U) {
+        if (exit == 9U) exit = 0x16U;
+        else if (exit == 0x16U) exit = 9U;
+    }
+    // Back from Davy Jones' Locker: the exit of the locker the game rolled
+    // (flag 0x3A4, 4 bits, 1-9), rolled here first if it hasn't been.
+    if (map == 0x1A9U && result != kZoneNone && exit == 0x28U) {
+        if ((rd8(rdram, block + 0x6FU) & 0x7FU) == 0) {
+            uint32_t locker = call_game(rdram, ctx, func_800DC090, 0) & 0xFU;
+            while (locker - 1U >= 9U) {
+                call_game(rdram, ctx, func_800DA7A8, 0x39F, static_cast<int32_t>(call_game(rdram, ctx, func_800DC090, 0) & 0x1FU), 5);
+                locker = call_game(rdram, ctx, func_800DC090, 0) & 0xFU;
+            }
+            call_game(rdram, ctx, func_800DA7A8, 0x3A4, static_cast<int32_t>(locker), 4);
+        }
+        static constexpr uint8_t kLockerExits[] = {40, 22, 35, 40, 23, 19, 36, 37, 21, 20};
+        const uint32_t locker = call_game(rdram, ctx, func_800DA564, 0x3A4, 4);
+        if (locker < sizeof kLockerExits) exit = kLockerExits[locker];
+        tooie::ap::log_line("loading zone: Davy Jones' Locker's way back, locker %u, exit %u", locker, exit);
+    }
+    if (map != og_map || exit != og_exit) {
         if (where == 0) {
             MEM_W(0x34, static_cast<gpr>(static_cast<int32_t>(sp))) = static_cast<int32_t>(map);
             MEM_W(0x38, static_cast<gpr>(static_cast<int32_t>(sp))) = static_cast<int32_t>(exit);
@@ -1494,9 +1565,8 @@ extern "C" int tooie_ap_zone_warp(uint8_t* rdram, recomp_context* ctx, int where
             ctx->r4 = map;
             ctx->r5 = exit;
         }
-        return 0;
     }
-    return 0;
+    return result;
 }
 
 // func_80800AF8_chfactoryworkerdirty, after the Skivvy's index (v0) is known:
