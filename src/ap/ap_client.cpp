@@ -804,6 +804,7 @@ void update_session() {
             }
             tooie::ap::log_line("goal: %s", goal_text().c_str());
             read_world_unlocks();
+            g_options.world_unlocks = !g_world_unlocks.empty();
             read_silo_costs();
             read_loading_zones();
             read_signpost_hints();

@@ -253,6 +253,7 @@ std::atomic<bool> g_nestsanity{false};
 std::atomic<bool> g_signposts{false};
 constexpr uint32_t kCurrentMap = 0x80132DC2U;  // u16
 constexpr int64_t kFirstStation = 1230790, kLastStation = 1230795;  // the same ids for locations and items
+constexpr int64_t kFirstWorldItem = 1230944, kLastWorldItem = 1230952;  // a world's entrance open (0x6D..0x6E)
 constexpr int64_t kFirstIohSiloLocation = 1231550, kLastIohSiloLocation = 1231556;
 constexpr int64_t kFirstWarpLocation = 1231557, kLastWarpLocation = 1231595;
 constexpr int64_t kFirstIohSiloItem = 1230870, kLastIohSiloItem = 1230876;
@@ -579,6 +580,11 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     if (options.randomize_stations) {
         for (int64_t id = kFirstStation; id <= kLastStation; ++id) manage(id);
     }
+    // With puzzles skipped, a world opens only by its item: Jiggywiggy's own
+    // puzzle sets the same flag, and its write would open a world early.
+    if (options.world_unlocks) {
+        for (int64_t id = kFirstWorldItem; id <= kLastWorldItem; ++id) manage(id);
+    }
     if (options.randomize_chuffy) {
         managed[kChuffyFreedBit] = true;
         managed[kTrainRaisedBit] = true;
@@ -902,6 +908,48 @@ uint32_t active_player(uint8_t* rdram) {
 // A pending kill, done the way the original ROM patch does it: Mumbo is hit
 // (func_800F79DC), anyone else starts drowning; held back on some maps and
 // while a character 0x0B is in state 3.
+// BT_WORLDOPEN_SELFTEST=<seconds>: test runs open Mayahem Temple's entrance
+// (flag block byte 0x6D bit 2) that long after a file is loaded, first as
+// Jiggywiggy's puzzle does (the game's flag write, func_800DA3B8) and a second
+// later straight in memory (as a save that already has it), and log whether
+// the bit holds a frame later. With puzzles skipped and the world's item not
+// received, neither should.
+void world_open_selftest(uint8_t* rdram, recomp_context* ctx, uint32_t block) {
+    static const double delay = [] {
+        const char* v = std::getenv("BT_WORLDOPEN_SELFTEST");
+        return v != nullptr ? std::atof(v) : -1.0;
+    }();
+    if (delay < 0) return;
+    static int step = 0;
+    static auto start = std::chrono::steady_clock::now();
+    static auto last = start;
+    const auto now = std::chrono::steady_clock::now();
+    const double since = std::chrono::duration<double>(now - start).count();
+    const uint32_t byte = block + 0x6DU;
+    constexpr uint8_t kMask = 1U << 2;
+    const auto held = [&] { return (rd8(rdram, byte) & kMask) != 0; };
+    if (step == 0 && since >= delay) {
+        const recomp_context saved = *ctx;
+        ctx->r4 = static_cast<int32_t>(kFirstBlockFlag + 0x6D * 8 + 2);
+        ctx->r5 = 1;
+        func_800DA3B8(rdram, ctx);
+        *ctx = saved;
+        tooie::ap::log_line("world selftest: game write done, bit now %d", held() ? 1 : 0);
+        step = 1;
+        last = now;
+    } else if (step == 1) {
+        tooie::ap::log_line("world selftest: a frame after the game write, bit %d", held() ? 1 : 0);
+        step = 2;
+    } else if (step == 2 && std::chrono::duration<double>(now - last).count() >= 1.0) {
+        wr8(rdram, byte, static_cast<uint8_t>(rd8(rdram, byte) | kMask));
+        tooie::ap::log_line("world selftest: written in memory");
+        step = 3;
+    } else if (step == 3) {
+        tooie::ap::log_line("world selftest: a frame after the memory write, bit %d", held() ? 1 : 0);
+        step = 4;
+    }
+}
+
 void apply_death_link(uint8_t* rdram, recomp_context* ctx) {
     // BT_DEATH_SELFTEST=<seconds>: test runs die once that long after the
     // link is on, as if by themselves (the death is sent).
@@ -973,7 +1021,7 @@ void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     if (rd8(rdram, kSaveSlot) >= 3) {
         return;  // no file loaded
     }
-    std::lock_guard<std::mutex> lock(g_bits_mutex);
+    std::unique_lock<std::mutex> lock(g_bits_mutex);
     for (uint16_t flag : g_set_bits) {
         const uint32_t a = block + flag / 8U;
         const uint8_t mask = static_cast<uint8_t>(1U << (flag % 8U));
@@ -1001,6 +1049,10 @@ void apply_item_flags(uint8_t* rdram, recomp_context* ctx) {
     sync_inventory(rdram, block);
     apply_one_shots(rdram, ctx, block);
     apply_death_link(rdram, ctx);
+    // Its game flag write comes back to tooie_ap_flag_write, which takes the lock.
+    lock.unlock();
+    world_open_selftest(rdram, ctx, block);
+    lock.lock();
     if (g_hag1_open.load(std::memory_order_relaxed)) {
         const uint8_t v = static_cast<uint8_t>(rd8(rdram, block + kHag1OpenByte));
         if ((v & kHag1OpenMask) == 0) wr8(rdram, block + kHag1OpenByte, static_cast<uint8_t>(v | kHag1OpenMask));
