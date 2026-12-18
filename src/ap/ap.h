@@ -65,6 +65,7 @@ struct SlotOptions {
     bool randomize_chuffy = false;    // beating Old King Coal is a check, Chuffy an item
     bool nestsanity = false;          // a nest's first collection is a check
     bool randomize_signposts = false; // reading a signpost is a check
+    bool randomize_glowbos = true;    // Mumbo's and Humba's magic are items, not Glowbo trades
     bool world_unlocks = false;       // puzzles skipped: worlds open by item, not by Jiggywiggy
     // Options the original ROM patch applies to the game itself.
     int64_t tower_of_tragedy = 1;     // 0 full, 1 skip, 2 from round 3

@@ -773,6 +773,7 @@ void update_session() {
             g_options.randomize_chuffy = slot_option("randomize_chuffy", 0) != 0;
             g_options.nestsanity = slot_option("nestsanity", 0) != 0;
             g_options.randomize_signposts = slot_option("randomize_signposts", 0) != 0;
+            g_options.randomize_glowbos = slot_option("randomize_glowbos", 1) != 0;
             g_options.tower_of_tragedy = slot_option("tower_of_tragedy", 1);
             g_options.speed_up_minigames = slot_option("speed_up_minigames", 1) != 0;
             g_options.easy_canary = slot_option("easy_canary", 1) != 0;
@@ -817,11 +818,11 @@ void update_session() {
             }
             tooie::ap::log_line("options: randomize_jinjos %d, randomize_bt_moves %d, randomize_bk_moves %lld, "
                                 "honeyb_rewards %d, randomize_silos %d, randomize_warp_pads %d, randomize_stations %d, randomize_chuffy %d, "
-                                "nestsanity %d, randomize_signposts %d",
+                                "nestsanity %d, randomize_signposts %d, randomize_glowbos %d",
                                 g_options.randomize_jinjos, g_options.randomize_bt_moves,
                                 static_cast<long long>(g_options.randomize_bk_moves), g_options.honeyb_rewards,
                                 g_options.randomize_silos, g_options.randomize_warp_pads, g_options.randomize_stations, g_options.randomize_chuffy,
-                                g_options.nestsanity, g_options.randomize_signposts);
+                                g_options.nestsanity, g_options.randomize_signposts, g_options.randomize_glowbos);
             tooie::ap::log_line("options: tower_of_tragedy %lld, speed_up_minigames %d, easy_canary %d, backdoors %d, "
                                 "open_gi_frontdoor %d, skip_klungo %d, auto_enable_cheats %d, randomize_green_relics %d, "
                                 "relics %lld/%lld",

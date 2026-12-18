@@ -254,6 +254,12 @@ std::atomic<bool> g_signposts{false};
 constexpr uint32_t kCurrentMap = 0x80132DC2U;  // u16
 constexpr int64_t kFirstStation = 1230790, kLastStation = 1230795;  // the same ids for locations and items
 constexpr int64_t kFirstWorldItem = 1230944, kLastWorldItem = 1230952;  // a world's entrance open (0x6D..0x6E)
+// Mumbo's spells and Humba's transformations, one per world and Isle o' Hags.
+constexpr int64_t kFirstMumboItem = 1230855, kLastMumboItem = 1230863;
+constexpr int64_t kFirstHumbaItem = 1230174, kLastHumbaItem = 1230182;
+// func_800D035C's kind 3: Glowbos (17 = 16 and the Mega Glowbo).
+constexpr uint32_t kKindGlowbos = 3;
+std::atomic<bool> g_magic_randomized{false};
 constexpr int64_t kFirstIohSiloLocation = 1231550, kLastIohSiloLocation = 1231556;
 constexpr int64_t kFirstWarpLocation = 1231557, kLastWarpLocation = 1231595;
 constexpr int64_t kFirstIohSiloItem = 1230870, kLastIohSiloItem = 1230876;
@@ -585,6 +591,14 @@ void set_received_items(const std::vector<int64_t>& items, const SlotOptions& op
     if (options.world_unlocks) {
         for (int64_t id = kFirstWorldItem; id <= kLastWorldItem; ++id) manage(id);
     }
+    // With the magic randomized, a spell or transformation comes only as its
+    // item: handing Mumbo or Humba a Glowbo would set the same flag. The
+    // Glowbo count also reads 0 (tooie_ap_item_count), so they never take one.
+    if (options.randomize_glowbos) {
+        for (int64_t id = kFirstMumboItem; id <= kLastMumboItem; ++id) manage(id);
+        for (int64_t id = kFirstHumbaItem; id <= kLastHumbaItem; ++id) manage(id);
+    }
+    g_magic_randomized.store(options.randomize_glowbos, std::memory_order_relaxed);
     if (options.randomize_chuffy) {
         managed[kChuffyFreedBit] = true;
         managed[kTrainRaisedBit] = true;
@@ -635,6 +649,7 @@ void clear_received_items() {
     g_nestsanity.store(false, std::memory_order_relaxed);
     g_signposts.store(false, std::memory_order_relaxed);
     g_relics_randomized.store(false, std::memory_order_relaxed);
+    g_magic_randomized.store(false, std::memory_order_relaxed);
     g_tower_of_tragedy.store(0, std::memory_order_relaxed);
     g_speed_up_minigames.store(false, std::memory_order_relaxed);
     g_easy_canary.store(false, std::memory_order_relaxed);
@@ -908,44 +923,52 @@ uint32_t active_player(uint8_t* rdram) {
 // A pending kill, done the way the original ROM patch does it: Mumbo is hit
 // (func_800F79DC), anyone else starts drowning; held back on some maps and
 // while a character 0x0B is in state 3.
-// BT_WORLDOPEN_SELFTEST=<seconds>: test runs open Mayahem Temple's entrance
-// (flag block byte 0x6D bit 2) that long after a file is loaded, first as
-// Jiggywiggy's puzzle does (the game's flag write, func_800DA3B8) and a second
-// later straight in memory (as a save that already has it), and log whether
-// the bit holds a frame later. With puzzles skipped and the world's item not
-// received, neither should.
+// BT_WORLDOPEN_SELFTEST=<seconds>: test runs try to set two flags the server
+// alone should give, that long after a file is loaded: Mayahem Temple's
+// entrance (block byte 0x6D bit 2, as Jiggywiggy's puzzle does) and Mumbo's
+// Mayahem Temple spell (byte 0x6A bit 7, as a Glowbo handed over does). Each is
+// set first by the game's flag write (func_800DA3B8) and a second later
+// straight in memory (as a save that already has it), and logged a frame
+// later. When their items weren't received, neither should hold. The Glowbo
+// count is logged too.
 void world_open_selftest(uint8_t* rdram, recomp_context* ctx, uint32_t block) {
     static const double delay = [] {
         const char* v = std::getenv("BT_WORLDOPEN_SELFTEST");
         return v != nullptr ? std::atof(v) : -1.0;
     }();
     if (delay < 0) return;
+    struct Target { const char* name; uint32_t byte; uint32_t bit; };
+    static constexpr Target kTargets[] = {{"Mayahem Temple entrance", 0x6D, 2}, {"Mumbo's MT spell", 0x6A, 7}};
     static int step = 0;
     static auto start = std::chrono::steady_clock::now();
     static auto last = start;
     const auto now = std::chrono::steady_clock::now();
     const double since = std::chrono::duration<double>(now - start).count();
-    const uint32_t byte = block + 0x6DU;
-    constexpr uint8_t kMask = 1U << 2;
-    const auto held = [&] { return (rd8(rdram, byte) & kMask) != 0; };
+    const auto held = [&](const Target& t) { return (rd8(rdram, block + t.byte) & (1U << t.bit)) != 0 ? 1 : 0; };
     if (step == 0 && since >= delay) {
+        for (const Target& t : kTargets) {
+            const recomp_context saved = *ctx;
+            ctx->r4 = static_cast<int32_t>(kFirstBlockFlag + t.byte * 8 + t.bit);
+            ctx->r5 = 1;
+            func_800DA3B8(rdram, ctx);
+            *ctx = saved;
+        }
         const recomp_context saved = *ctx;
-        ctx->r4 = static_cast<int32_t>(kFirstBlockFlag + 0x6D * 8 + 2);
-        ctx->r5 = 1;
-        func_800DA3B8(rdram, ctx);
+        ctx->r4 = static_cast<int32_t>(kKindGlowbos);
+        func_800D035C(rdram, ctx);
+        const uint32_t glowbos = static_cast<uint32_t>(ctx->r2);
         *ctx = saved;
-        tooie::ap::log_line("world selftest: game write done, bit now %d", held() ? 1 : 0);
+        tooie::ap::log_line("world selftest: game writes done; Glowbo count %u", glowbos);
         step = 1;
         last = now;
     } else if (step == 1) {
-        tooie::ap::log_line("world selftest: a frame after the game write, bit %d", held() ? 1 : 0);
+        for (const Target& t : kTargets) tooie::ap::log_line("world selftest: %s a frame after the game write: %d", t.name, held(t));
         step = 2;
     } else if (step == 2 && std::chrono::duration<double>(now - last).count() >= 1.0) {
-        wr8(rdram, byte, static_cast<uint8_t>(rd8(rdram, byte) | kMask));
-        tooie::ap::log_line("world selftest: written in memory");
+        for (const Target& t : kTargets) wr8(rdram, block + t.byte, static_cast<uint8_t>(rd8(rdram, block + t.byte) | (1U << t.bit)));
         step = 3;
     } else if (step == 3) {
-        tooie::ap::log_line("world selftest: a frame after the memory write, bit %d", held() ? 1 : 0);
+        for (const Target& t : kTargets) tooie::ap::log_line("world selftest: %s a frame after the memory write: %d", t.name, held(t));
         step = 4;
     }
 }
@@ -1096,6 +1119,10 @@ extern "C" int tooie_ap_item_count(uint8_t* rdram, recomp_context* ctx) {
     case kKindCheatoPages: value = g_pages.load(std::memory_order_relaxed); break;
     case kKindNotes: value = g_notes.load(std::memory_order_relaxed); break;
     case kKindDoubloons: value = g_doubloons.load(std::memory_order_relaxed); break;
+    case kKindGlowbos:
+        if (!g_magic_randomized.load(std::memory_order_relaxed)) return 0;
+        value = 0;  // Glowbos are checks only; the magic is an item
+        break;
     case kKindRelics:
         // Randomized relics: the temple doors count those received. A relic
         // statue disappears once its own location is collected, and the lobby
